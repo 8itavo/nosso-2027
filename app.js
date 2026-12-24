@@ -56,13 +56,45 @@ function telaEntrada(msg = '') {
         <div class="campo"><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" minlength="6" required></div>
         ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
         <button class="botao largo" type="submit">Entrar</button>
-        <p style="font-size:13px;text-align:center;margin-top:14px">O acesso de cada um é criado no painel do Supabase.</p>
+        <button class="botao sec largo" type="button" id="primeiro" style="margin-top:8px">Primeiro acesso</button>
       </form>
     </div>`;
   const f = document.getElementById('form-entrar');
   f.onsubmit = async (e) => {
     e.preventDefault();
     try { await api.entrar(f.email.value.trim(), f.senha.value); iniciar(); } catch (er) { telaEntrada('E-mail ou senha incorretos.'); }
+  };
+  document.getElementById('primeiro').onclick = () => telaCadastro();
+}
+
+function telaCadastro(msg = '') {
+  $app.innerHTML = `
+    <div class="entrada">
+      <h1>Primeiro acesso</h1>
+      <p>Crie seu login com o código de convite.</p>
+      <form id="form-cad">
+        <div class="campo"><label for="c-cod">Código de convite</label><input id="c-cod" name="codigo" required autocomplete="off" autocapitalize="characters"></div>
+        <div class="campo"><label>Quem é você?</label>
+          <div class="dias"><label><input type="radio" name="pessoa" value="otavio" required>👤 Otávio</label><label><input type="radio" name="pessoa" value="luisa">👩 Luísa</label></div></div>
+        <div class="campo"><label for="c-email">Seu e-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required></div>
+        <div class="campo"><label for="c-senha">Crie uma senha</label><input id="c-senha" name="senha" type="password" autocomplete="new-password" minlength="6" required></div>
+        <div class="campo"><label for="c-senha2">Repita a senha</label><input id="c-senha2" name="senha2" type="password" autocomplete="new-password" minlength="6" required></div>
+        ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
+        <button class="botao largo" type="submit">Criar meu acesso</button>
+        <button class="botao sec largo" type="button" id="voltar" style="margin-top:8px">Voltar</button>
+      </form>
+    </div>`;
+  const f = document.getElementById('form-cad');
+  document.getElementById('voltar').onclick = () => telaEntrada();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (f.senha.value !== f.senha2.value) return telaCadastro('As senhas não são iguais.');
+    const email = f.email.value.trim();
+    try {
+      await api.cadastrar({ codigo: f.codigo.value, pessoa: f.pessoa.value, email, senha: f.senha.value });
+      await api.entrar(email, f.senha.value);
+      iniciar();
+    } catch (er) { telaCadastro(er.message); }
   };
 }
 

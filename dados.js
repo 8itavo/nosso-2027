@@ -108,6 +108,15 @@ export const api = {
   },
   async quemSou() { return DEMO ? null : euCache; },
   async vincular(id) { await chamar('vincular', { id }); },
+  async cadastrar(dados) {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/api?cadastro=1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+      body: JSON.stringify(dados),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || `erro ${r.status}`);
+  },
 
   async inserir(tabela, linha) {
     if (DEMO) { const d = demo(); const n = { id: uid(), ...linha }; d[tabela] = [...d[tabela], n]; salvarDemo(d); return n; }
