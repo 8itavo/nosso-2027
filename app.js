@@ -75,7 +75,7 @@ function telaCadastro(msg = '') {
       <form id="form-cad">
         <div class="campo"><label for="c-cod">Código de convite</label><input id="c-cod" name="codigo" required autocomplete="off" autocapitalize="characters"></div>
         <div class="campo"><label>Quem é você?</label>
-          <div class="dias"><label><input type="radio" name="pessoa" value="otavio" required>👤 Otávio</label><label><input type="radio" name="pessoa" value="luisa">👩 Luísa</label></div></div>
+          <div class="dias"><label><input type="radio" name="pessoa" value="otavio">👤 Otávio</label><label><input type="radio" name="pessoa" value="luisa">👩 Luísa</label></div></div>
         <div class="campo"><label for="c-email">Seu e-mail</label><input id="c-email" name="email" type="email" autocomplete="email" required></div>
         <div class="campo"><label for="c-senha">Crie uma senha</label><input id="c-senha" name="senha" type="password" autocomplete="new-password" minlength="6" required></div>
         <div class="campo"><label for="c-senha2">Repita a senha</label><input id="c-senha2" name="senha2" type="password" autocomplete="new-password" minlength="6" required></div>
@@ -88,6 +88,7 @@ function telaCadastro(msg = '') {
   document.getElementById('voltar').onclick = () => telaEntrada();
   f.onsubmit = async (e) => {
     e.preventDefault();
+    if (!f.pessoa.value) return telaCadastro("Toque em Otávio ou Luísa.");
     if (f.senha.value !== f.senha2.value) return telaCadastro('As senhas não são iguais.');
     const email = f.email.value.trim();
     try {
