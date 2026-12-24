@@ -1,7 +1,7 @@
 // Camada de dados: Supabase de verdade, ou modo demonstração (localStorage).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js';
-import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js';
-import { hojeISO, addDias, diaSemana } from './pontuacao.js';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=4';
+import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=4';
+import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=4';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
 

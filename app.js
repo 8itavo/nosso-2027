@@ -1,6 +1,6 @@
-import * as P from './pontuacao.js';
-import { api, DEMO } from './dados.js';
-import { AREAS } from './seed.js';
+import * as P from './pontuacao.js?v=4';
+import { api, DEMO } from './dados.js?v=4';
+import { AREAS } from './seed.js?v=4';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
