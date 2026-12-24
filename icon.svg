@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#f6f1ea"/>
+  <circle cx="206" cy="268" r="104" fill="none" stroke="#2f6f8f" stroke-width="30"/>
+  <circle cx="306" cy="268" r="104" fill="none" stroke="#c0507a" stroke-width="30"/>
+  <text x="256" y="455" font-family="Georgia, serif" font-size="78" font-weight="700" fill="#3a2f28" text-anchor="middle">2027</text>
+  <path d="M256 92 l14 28 31 4 -23 21 6 31 -28 -15 -28 15 6 -31 -23 -21 31 -4z" fill="#b8925a"/>
+</svg>

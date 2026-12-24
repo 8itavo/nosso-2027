@@ -1,0 +1,9 @@
+{
+  "name": "Nosso 2027",
+  "short_name": "Nosso 2027",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#f6f1ea",
+  "theme_color": "#f6f1ea",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

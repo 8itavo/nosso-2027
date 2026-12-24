@@ -1,0 +1,563 @@
+import * as P from './pontuacao.js';
+import { api, DEMO } from './dados.js';
+import { AREAS } from './seed.js';
+
+const $app = document.getElementById('app');
+const $modal = document.getElementById('modal');
+const $aviso = document.getElementById('aviso');
+
+const st = { dados: null, eu: null, ver: 'otavio', aba: 'hoje', dia: null, per: 'semana', ref: null, filtro: 'otavio', ocupado: false };
+const NOME = { otavio: 'Otávio', luisa: 'Luísa', casal: 'Casal' };
+const EMO = { otavio: '👤', luisa: '👩', casal: '💑' };
+const COR = { otavio: 'var(--otavio)', luisa: 'var(--luisa)', casal: 'var(--casal)' };
+const ABAS = [['hoje', '🏠', 'Hoje'], ['placar', '🏆', 'Placar'], ['metas', '🎯', 'Metas'], ['casamento', '💍', 'Casamento'], ['premios', '🎁', 'Prêmios']];
+const PERIODOS = [['semana', 'Semana'], ['mes', 'Mês'], ['trimestre', 'Trimestre'], ['semestre', 'Semestre'], ['ano', 'Ano']];
+const FREQ = { diaria: 'Todo dia (ou dias escolhidos)', semanal: 'X vezes por semana', mensal: 'X vezes por mês', medida: 'Medida (peso etc.)', unica: 'Uma vez, com prazo' };
+
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const num = (n) => (Math.round(Number(n) * 10) / 10).toLocaleString('pt-BR');
+const pctTxt = (v) => (v == null ? '—' : `${Math.round(v)}%`);
+const larg = (a, b) => (b > 0 ? Math.min(100, (100 * a) / b) : 0);
+const hoje = () => api.hoje();
+
+function aviso(t) {
+  $aviso.textContent = t; $aviso.hidden = false;
+  clearTimeout(aviso.t); aviso.t = setTimeout(() => ($aviso.hidden = true), 2200);
+}
+function falhou(e) { console.error(e); aviso('Não deu certo: ' + (e.message || e)); }
+
+// ======================= início =======================
+async function iniciar() {
+  try {
+    const u = await api.sessao();
+    if (!u) return telaEntrada();
+    st.dados = await api.carregar();
+    st.eu = DEMO ? 'otavio' : await api.quemSou(st.dados.pessoas);
+    if (!st.eu) return telaEscolha();
+    st.ver = st.eu; st.filtro = st.eu;
+    st.dia = hoje(); st.ref = hoje();
+    const h = location.hash.slice(1);
+    if (ABAS.some(([id]) => id === h)) st.aba = h;
+    desenhar();
+    let t; api.aoMudar(() => { clearTimeout(t); t = setTimeout(async () => { st.dados = await api.carregar(); desenhar(); }, 500); });
+  } catch (e) {
+    $app.innerHTML = `<div class="entrada"><h1>Ops</h1><p>${esc(e.message || e)}</p><button class="botao" onclick="location.reload()">Tentar de novo</button></div>`;
+  }
+}
+
+function telaEntrada(msg = '') {
+  $app.innerHTML = `
+    <div class="entrada">
+      <img src="icon.svg" alt="">
+      <h1>Nosso 2027</h1>
+      <p>Metas, pontos e o caminho até o casamento 💍</p>
+      <form id="form-entrar">
+        <div class="campo"><label for="email">E-mail</label><input id="email" type="email" autocomplete="email" required></div>
+        <div class="campo"><label for="senha">Senha</label><input id="senha" type="password" autocomplete="current-password" minlength="6" required></div>
+        ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
+        <button class="botao largo" type="submit">Entrar</button>
+        <p style="font-size:13px;text-align:center;margin-top:14px">O acesso de cada um é criado no painel do Supabase.</p>
+      </form>
+    </div>`;
+  const f = document.getElementById('form-entrar');
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    try { await api.entrar(f.email.value.trim(), f.senha.value); iniciar(); } catch (er) { telaEntrada('E-mail ou senha incorretos.'); }
+  };
+}
+
+function telaEscolha() {
+  const livres = st.dados.pessoas.filter((p) => !p.user_id);
+  $app.innerHTML = `
+    <div class="entrada">
+      <h1>Quem é você?</h1>
+      <p>Só precisa escolher uma vez.</p>
+      <div class="escolha">${livres.map((p) => `<button data-p="${p.id}"><span>${EMO[p.id]}</span>${esc(p.nome)}</button>`).join('') || '<p>Os dois perfis já estão em uso.</p>'}</div>
+      <button class="link" id="sair" style="margin-top:20px">Sair</button>
+    </div>`;
+  $app.querySelectorAll('[data-p]').forEach((b) => (b.onclick = async () => {
+    try { await api.vincular(b.dataset.p); iniciar(); } catch (e) { falhou(e); }
+  }));
+  document.getElementById('sair').onclick = async () => { await api.sair(); iniciar(); };
+}
+
+// ======================= desenho =======================
+function desenhar() {
+  const visao = { hoje: vHoje, placar: vPlacar, metas: vMetas, casamento: vCasamento, premios: vPremios }[st.aba];
+  $app.innerHTML = `<main class="pagina">${visao()}</main>
+    <nav class="nav">${ABAS.map(([id, e, t]) => `<button data-acao="aba" data-id="${id}" ${st.aba === id ? 'aria-current="page"' : ''}><span>${e}</span>${t}</button>`).join('')}</nav>`;
+}
+
+function topo(titulo, sub) {
+  return `<header class="topo"><div><h1>${titulo}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+    <div style="display:flex;gap:8px;align-items:center">${DEMO ? '<span class="selo-demo">demonstração</span>' : ''}
+    <button class="chip" data-acao="menu" aria-label="Menu">${EMO[st.eu]} ⋯</button></div></header>`;
+}
+const chipsPessoa = (atual, acao, comCasal = false) => `<div class="chips">${['otavio', 'luisa', ...(comCasal ? ['casal'] : [])]
+  .map((p) => `<button class="chip ${p}" data-acao="${acao}" data-p="${p}" aria-pressed="${atual === p}">${EMO[p]} ${NOME[p]}</button>`).join('')}</div>`;
+
+function duelo(res) {
+  return `<div class="duelo">${P.PESSOAS.map((p) => `
+    <div class="lado"><span>${EMO[p]} ${NOME[p]}${res.lider === p ? '<span class="coroa">👑</span>' : ''}</span>
+      <div class="barra" style="--cor:${COR[p]}"><i style="width:${larg(res[p].pct ?? 0, 100)}%"></i></div>
+      <span class="valor">${pctTxt(res[p].pct)}</span></div>`).join('')}</div>`;
+}
+
+function contagem() {
+  const f = P.diasParaCasamento(hoje());
+  if (f < 0) return '';
+  return `<div class="cartao contagem"><div class="num">${f}</div><div class="txt"><b>${f === 0 ? 'É hoje! 🎉' : f === 1 ? 'dia pro casamento' : 'dias pro casamento'}</b>12 de outubro de 2027 💍</div></div>`;
+}
+
+// ---------- HOJE ----------
+function vHoje() {
+  const d = st.dados, h = hoje(), dia = st.dia, p = st.ver;
+  const [a, b] = P.periodo('semana', h);
+  const sem = P.calcular(d, a, b, h);
+  const dataTxt = `${P.DIAS_LONGO[P.diaSemana(h)]}, ${Number(h.slice(8))} de ${P.MESES[Number(h.slice(5, 7)) - 1]}`;
+  const ehHoje = dia === h;
+  const rotuloDia = ehHoje ? 'Hoje' : dia === P.addDias(h, -1) ? 'Ontem' : P.DIAS_LONGO[P.diaSemana(dia)];
+  const antes2027 = h < '2027-01-01';
+
+  const minhas = d.metas.filter((m) => m.ativa !== false && m.dono === p && dia >= m.inicio && dia <= m.fim);
+  const rotina = minhas.filter((m) => m.frequencia === 'diaria' && (!m.dias_semana?.length || m.dias_semana.includes(P.diaSemana(dia))));
+  const medidas = minhas.filter((m) => m.frequencia === 'medida');
+  const semanais = minhas.filter((m) => m.frequencia === 'semanal');
+  const mensais = minhas.filter((m) => m.frequencia === 'mensal');
+  const casal = d.metas.filter((m) => m.ativa !== false && m.dono === 'casal' && m.frequencia !== 'unica' && dia >= m.inicio && dia <= m.fim);
+  const prazos = d.metas.filter((m) => m.frequencia === 'unica' && m.dono === 'casal' && m.ativa !== false && !feitoAlgumaVez(m))
+    .sort((x, y) => (x.prazo < y.prazo ? -1 : 1)).slice(0, 3);
+
+  return `${topo('Nosso 2027', dataTxt)}
+    ${contagem()}
+    ${antes2027 ? `<div class="cartao plano"><b>O jogo começa em 1º de janeiro.</b><div class="sub" style="color:var(--suave);font-size:14px">Até lá, dá pra revisar as metas, os prêmios e marcar o que já está pronto do casamento.</div></div>` : ''}
+    <div class="cartao"><div class="secao" style="margin:0 0 10px"><h2>Semana</h2><button class="link" data-acao="aba" data-id="placar">ver placar ›</button></div>${duelo(sem)}</div>
+
+    ${chipsPessoa(p, 'ver')}
+    <div class="navdia">
+      <button data-acao="dia" data-n="-1" ${P.diffDias(dia, h) >= 7 ? 'disabled' : ''} aria-label="Dia anterior">‹</button>
+      <div class="rotulo">${rotuloDia}<small>${P.formatarData(dia, true)}</small></div>
+      <button data-acao="dia" data-n="1" ${ehHoje ? 'disabled' : ''} aria-label="Próximo dia">›</button>
+    </div>
+
+    ${rotina.length || medidas.length ? `<div class="secao"><h2>Rotina do dia</h2></div><div class="lista">${rotina.map((m) => itemDiario(m, p, dia)).join('')}${medidas.map((m) => itemMedida(m, p, dia)).join('')}</div>` : ''}
+    ${semanais.length ? `<div class="secao"><h2>Na semana</h2><span class="sub">${P.formatarData(P.inicioSemana(dia))}–${P.formatarData(P.fimSemana(dia))}</span></div><div class="lista">${semanais.map((m) => itemContador(m, p, dia, 'semana')).join('')}</div>` : ''}
+    ${mensais.length ? `<div class="secao"><h2>No mês</h2><span class="sub">${P.MESES[Number(dia.slice(5, 7)) - 1]}</span></div><div class="lista">${mensais.map((m) => itemContador(m, p, dia, 'mes')).join('')}</div>` : ''}
+    ${casal.length ? `<div class="secao"><h2>💑 Do casal</h2><span class="sub">vale pros dois</span></div><div class="lista">${casal.map((m) => itemContador(m, p, dia, m.frequencia === 'mensal' ? 'mes' : 'semana')).join('')}</div>` : ''}
+    ${!rotina.length && !semanais.length && !mensais.length && !casal.length && !medidas.length ? `<div class="vazio">Nada previsto para ${NOME[p]} neste dia.</div>` : ''}
+    ${prazos.length ? `<div class="secao"><h2>💍 Próximos do casamento</h2><button class="link" data-acao="aba" data-id="casamento">ver tudo ›</button></div><div class="lista">${prazos.map(itemChecklist).join('')}</div>` : ''}`;
+}
+
+const regsDe = (m, p) => P.regsDaMeta(m, p, st.dados.registros);
+const feitoAlgumaVez = (m) => st.dados.registros.some((r) => r.meta_id === m.id);
+
+function itemDiario(m, p, dia) {
+  const feito = regsDe(m, p).some((r) => r.data === dia);
+  const seq = P.sequencia(m, p, st.dados.registros, hoje());
+  return `<div class="item ${feito ? 'feito' : ''}">
+    <button class="marcar" data-acao="alternar" data-meta="${m.id}" aria-label="${feito ? 'Desmarcar' : 'Marcar'} ${esc(m.titulo)}">${feito ? '✓' : ''}</button>
+    <div class="corpo"><div class="titulo">${esc(m.titulo)}</div>
+      <div class="info"><span class="pontos">+${num(m.pontos)}</span> ${seq >= 2 ? `<span class="fogo">🔥 ${seq} dias</span>` : ''}</div></div>
+  </div>`;
+}
+
+function itemMedida(m, p, dia) {
+  const regs = regsDe(m, p).filter((r) => r.valor != null).sort((x, y) => (x.data < y.data ? -1 : 1));
+  const ult = regs[regs.length - 1];
+  const naSemana = regs.find((r) => r.data >= P.inicioSemana(dia) && r.data <= P.fimSemana(dia));
+  const alvo = P.alvoMedida(m, dia);
+  const ok = naSemana && P.medidaOk(m, naSemana);
+  const agendadoHoje = m.dias_semana?.includes(P.diaSemana(dia));
+  return `<div class="item ${ok ? 'feito' : ''}">
+    <div class="marcar" aria-hidden="true">${ok ? '✓' : '⚖️'}</div>
+    <div class="corpo"><div class="titulo">${esc(m.titulo)}</div>
+      <div class="info">Alvo desta semana: <b>${num(alvo)} ${esc(m.unidade || '')}</b>${ult ? ` · última: ${num(ult.valor)} (${P.formatarData(ult.data)})` : ''}${agendadoHoje && !naSemana ? ' · <b>dia de medir!</b>' : ''}</div>
+      <form class="medida" data-form="medida" data-meta="${m.id}">
+        <input name="valor" type="number" step="0.1" inputmode="decimal" placeholder="${naSemana ? num(naSemana.valor) : 'kg'}" aria-label="Valor de ${esc(m.titulo)}">
+        <button class="botao sec" type="submit">${naSemana ? 'Corrigir' : 'Salvar'}</button>
+        <span class="pontos">+${num(m.pontos)}</span>
+      </form></div>
+  </div>`;
+}
+
+function itemContador(m, p, dia, tipo) {
+  const [a, b] = P.periodo(tipo, dia);
+  const q = regsDe(m, p).filter((r) => r.data >= a && r.data <= b).reduce((t, r) => t + Number(r.quantidade || 1), 0);
+  const alvo = Number(m.alvo || 1);
+  const completo = q >= alvo;
+  const hojeDia = m.dias_semana?.includes(P.diaSemana(dia));
+  const bolinhas = alvo <= 8 ? `<div class="pontinhos">${Array.from({ length: alvo }, (_, i) => `<i class="${i < q ? 'on' : ''}"></i>`).join('')}</div>` : '';
+  return `<div class="item ${completo ? 'feito' : ''}">
+    <div class="corpo"><div class="titulo">${esc(m.titulo)}</div>
+      <div class="info"><span class="pontos">+${num(m.pontos)}</span> ${esc(P.descreverFrequencia(m))}${hojeDia && !completo ? ' · <b>hoje!</b>' : ''}</div>${bolinhas}</div>
+    <div class="contador">
+      <button data-acao="menos" data-meta="${m.id}" data-tipo="${tipo}" ${q ? '' : 'disabled'} aria-label="Tirar um">−</button>
+      <span class="q">${num(q)}/${num(alvo)}</span>
+      <button data-acao="mais" data-meta="${m.id}" aria-label="Registrar mais um">+</button>
+    </div>
+  </div>`;
+}
+
+function itemChecklist(m) {
+  const reg = st.dados.registros.find((r) => r.meta_id === m.id);
+  const atrasado = !reg && m.prazo && m.prazo < hoje();
+  return `<div class="item ${reg ? 'feito' : ''} ${atrasado ? 'atrasado' : ''}">
+    <button class="marcar" data-acao="checklist" data-meta="${m.id}" aria-label="${reg ? 'Desmarcar' : 'Marcar'} ${esc(m.titulo)}">${reg ? '✓' : ''}</button>
+    <div class="corpo"><div class="titulo">${esc(m.titulo)}</div>
+      <div class="info">${reg ? `feito em ${P.formatarData(reg.data)}` : m.prazo ? `${atrasado ? 'atrasado · era ' : 'até '}${P.formatarData(m.prazo)}` : ''} · <span class="pontos">+${num(m.pontos)}</span></div></div>
+    <button class="link" data-acao="editar-meta" data-meta="${m.id}" aria-label="Editar">✎</button>
+  </div>`;
+}
+
+// ---------- PLACAR ----------
+function rotuloPeriodo(tipo, a, b) {
+  const ano = a.slice(0, 4), mes = Number(a.slice(5, 7));
+  return {
+    semana: `${P.formatarData(a)} – ${P.formatarData(b)}`,
+    mes: `${P.MESES[mes - 1][0].toUpperCase()}${P.MESES[mes - 1].slice(1)} ${ano}`,
+    trimestre: `${Math.ceil(mes / 3)}º trimestre ${ano}`,
+    semestre: `${mes <= 6 ? 1 : 2}º semestre ${ano}`,
+    ano,
+  }[tipo];
+}
+function moverRef(n) {
+  const [a, b] = P.periodo(st.per, st.ref);
+  st.ref = n < 0 ? P.addDias(a, -1) : P.addDias(b, 1);
+  if (st.ref < '2027-01-01' && hoje() >= '2027-01-01') st.ref = '2027-01-01';
+}
+
+function vPlacar() {
+  const d = st.dados, h = hoje();
+  const ref = st.ref < '2027-01-01' ? '2027-01-01' : st.ref;
+  const [a, b] = P.periodo(st.per, ref);
+  const r = P.calcular(d, a, b, h);
+  const acabou = b < h;
+  const premios = d.premios.filter((x) => x.periodo === { semana: 'semana', mes: 'mes', ano: 'ano' }[st.per]);
+  const areas = Object.keys(AREAS).filter((k) => P.PESSOAS.some((p) => r[p].porArea[k]?.possiveis > 0));
+  const temDados = r.otavio.possiveis > 0 || r.luisa.possiveis > 0;
+
+  let hist = '';
+  if (st.per !== 'semana') {
+    const linhas = [];
+    for (let s = P.inicioSemana(a) < a ? P.addDias(P.inicioSemana(a), 7) : a; s <= b && s <= h; s = P.addDias(s, 7)) {
+      const e = P.addDias(s, 6), w = P.calcular(d, s, e, h);
+      linhas.push(`<div class="hist"><span>${P.formatarData(s)}–${P.formatarData(e)}${e >= h ? ' <small>(em andamento)</small>' : ''}</span>
+        <span>${pctTxt(w.otavio.pct)} × ${pctTxt(w.luisa.pct)} ${w.lider ? (e < h ? '👑 ' : '→ ') + NOME[w.lider] : ''}</span></div>`);
+    }
+    if (linhas.length) hist = `<div class="secao"><h2>Semana a semana</h2><span class="sub">Otávio × Luísa</span></div><div class="cartao historico">${linhas.reverse().join('')}</div>`;
+  }
+
+  return `${topo('Placar', 'quem cumpriu mais do próprio plano')}
+    <div class="chips">${PERIODOS.map(([id, t]) => `<button class="chip" data-acao="per" data-id="${id}" aria-pressed="${st.per === id}">${t}</button>`).join('')}</div>
+    <div class="navdia"><button data-acao="ref" data-n="-1" ${a <= '2027-01-01' ? 'disabled' : ''} aria-label="Anterior">‹</button>
+      <div class="rotulo">${rotuloPeriodo(st.per, a, b)}<small>${acabou ? 'encerrado' : a > h ? 'ainda não começou' : 'em andamento'}</small></div>
+      <button data-acao="ref" data-n="1" ${b >= P.fimAno(h < '2027-01-01' ? '2027-01-01' : h) ? 'disabled' : ''} aria-label="Próximo">›</button></div>
+    <div class="placar">${P.PESSOAS.map((p) => `
+      <div class="lado-placar" style="--cor:${COR[p]}">
+        <div class="nome"><span>${EMO[p]} ${NOME[p]}</span>${r.lider === p ? '👑' : ''}</div>
+        <div class="pct">${pctTxt(r[p].pct)}</div>
+        <div class="det">${num(r[p].pontos)} de ${num(r[p].possiveis)} pts${r[p].bonus ? ` · +${num(r[p].bonus)} bônus` : ''}</div>
+        <div class="det"><b>${num(r[p].total)} pts</b> no total</div>
+      </div>`).join('')}</div>
+    ${temDados ? `<div class="lider">${r.lider ? `👑 ${NOME[r.lider]} ${acabou ? 'venceu' : 'está na frente'}` : '🤝 Empatados'}</div>` : `<div class="vazio">${a > h ? 'Esse período ainda não começou.' : 'Ainda sem pontos neste período.'}</div>`}
+
+    ${premios.length ? `<div class="secao"><h2>🎁 Prêmio ${st.per === 'semana' ? 'da semana' : st.per === 'mes' ? 'do mês' : 'do ano'}</h2><span class="sub">quem perde paga</span></div>
+      <div class="cartao">${premios.map((x) => `<div class="premio"><span>${x.secreto ? '🔒 ' : ''}${esc(x.descricao)}</span></div>`).join('')}</div>` : ''}
+
+    ${areas.length ? `<div class="secao"><h2>Por área</h2></div><div class="cartao areas">${areas.map((k) => `
+      <div class="area-linha"><div class="rot"><span>${AREAS[k].emoji} ${AREAS[k].nome}</span><span>${P.PESSOAS.map((p) => pctTxt(r[p].porArea[k]?.possiveis ? (100 * r[p].porArea[k].pontos) / r[p].porArea[k].possiveis : null)).join(' × ')}</span></div>
+        <div class="duas">${P.PESSOAS.map((p) => { const x = r[p].porArea[k]; return `<div class="barra" style="--cor:${COR[p]}"><i style="width:${x ? larg(x.pontos, x.possiveis) : 0}%"></i></div>`; }).join('')}</div></div>`).join('')}</div>` : ''}
+
+    <div class="secao"><h2>Bônus</h2><button class="link" data-acao="novo-bonus">+ dar bônus</button></div>
+    <div class="cartao">${P.PESSOAS.flatMap((p) => r[p].bonusLista.map((x) => `<div class="premio"><span>${EMO[p]} ${esc(x.motivo)} <small style="color:var(--suave)">${P.formatarData(x.data)}</small></span>
+      <span style="display:flex;gap:8px;align-items:center"><span class="pontos">+${num(x.pontos)}</span>${x.auto ? '' : `<button class="x" data-acao="apagar-bonus" data-id="${x.id}" aria-label="Apagar">×</button>`}</span></div>`)).join('')
+      || '<div class="vazio" style="padding:8px">Semana perfeita vale +5 automático. Meta do ano cumprida, por exemplo, merece +50.</div>'}</div>
+    ${hist}`;
+}
+
+// ---------- METAS ----------
+function vMetas() {
+  const d = st.dados, h = hoje(), f = st.filtro;
+  const ref = h < '2027-01-01' ? '2027-01-01' : h;
+  const metas = d.metas.filter((m) => m.ativa !== false && m.dono === f && !m.checklist);
+  const porArea = Object.keys(AREAS).map((k) => [k, metas.filter((m) => m.area === k)]).filter(([, l]) => l.length);
+  const outras = metas.filter((m) => !AREAS[m.area]);
+  if (outras.length) porArea.push(['outras', outras]);
+  return `${topo('Metas de 2027', 'do ano até a semana')}
+    ${chipsPessoa(f, 'filtro', true)}
+    ${porArea.map(([k, lista]) => `<div class="secao"><h2>${AREAS[k]?.emoji || '•'} ${AREAS[k]?.nome || 'Outras'}</h2></div>${lista.map((m) => cartaoMeta(m, ref)).join('')}`).join('') || '<div class="vazio">Nenhuma meta aqui ainda.</div>'}
+    <button class="mais" data-acao="nova-meta">+ Nova meta para ${NOME[f]}</button>`;
+}
+
+function cartaoMeta(m, ref) {
+  const p = m.dono === 'casal' ? 'otavio' : m.dono;
+  const celulas = PERIODOS.map(([t, nome]) => {
+    const [a, b] = P.periodo(t, ref);
+    const r = P.resultadoMeta(m, p, st.dados.registros, a, b, hoje());
+    const txt = m.frequencia === 'unica' ? (feitoAlgumaVez(m) ? '✓' : r.previsto ? '—' : '·') : r.previsto ? `${num(r.feito)}/${num(r.previsto)}` : '·';
+    return `<div><small>${nome}</small><b>${txt}</b><div class="barra"><i style="width:${larg(r.feito, r.previsto)}%"></i></div></div>`;
+  }).join('');
+  let extra = '';
+  if (m.frequencia === 'medida') {
+    const regs = regsDe(m, p).filter((r) => r.valor != null).sort((x, y) => (x.data < y.data ? -1 : 1));
+    const ult = regs[regs.length - 1];
+    extra = `<div class="desc">Alvo de hoje: <b>${num(P.alvoMedida(m, ref))} ${esc(m.unidade || '')}</b>${ult ? ` · última medição: <b>${num(ult.valor)}</b> em ${P.formatarData(ult.data)}` : ''}</div>`;
+  }
+  return `<div class="cartao meta-cartao">
+    <div class="cab"><div><h3>${esc(m.titulo)}</h3><div class="freq">${esc(P.descreverFrequencia(m))}${m.meta_ano ? ` · 🎯 ${esc(m.meta_ano)}` : ''}</div></div>
+      <span class="pontos">+${num(m.pontos)}</span></div>
+    ${m.descricao ? `<div class="desc">${esc(m.descricao)}</div>` : ''}${extra}
+    <div class="grade">${celulas}</div>
+    <div style="text-align:right;margin-top:6px"><button class="link" data-acao="editar-meta" data-meta="${m.id}">Editar</button></div>
+  </div>`;
+}
+
+// ---------- CASAMENTO ----------
+function vCasamento() {
+  const itens = st.dados.metas.filter((m) => m.ativa !== false && m.frequencia === 'unica' && m.area === 'casamento')
+    .sort((x, y) => ((x.prazo || '9') < (y.prazo || '9') ? -1 : 1));
+  const prontos = itens.filter(feitoAlgumaVez).length;
+  const grupos = new Map();
+  for (const m of itens) {
+    const k = m.prazo ? m.prazo.slice(0, 7) : 'sem prazo';
+    if (!grupos.has(k)) grupos.set(k, []);
+    grupos.get(k).push(m);
+  }
+  const nomeGrupo = (k) => (k === 'sem prazo' ? k : `até ${P.MESES[Number(k.slice(5, 7)) - 1]}`);
+  return `${topo('Casamento', '12 de outubro de 2027')}
+    ${contagem()}
+    <div class="cartao"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Checklist</b><span>${prontos} de ${itens.length} prontos</span></div>
+      <div class="barra progresso-grande" style="--cor:var(--ok)"><i style="width:${larg(prontos, itens.length)}%"></i></div>
+      <div style="color:var(--suave);font-size:13px;margin-top:8px">Cada item vale +5 pros dois (metade se passar do prazo). O que já estava pronto antes de 2027 fica marcado, mas não pontua.</div></div>
+    ${[...grupos].map(([k, l]) => `<div class="grupo-prazo"><h3>${nomeGrupo(k)}</h3><div class="lista">${l.map(itemChecklist).join('')}</div></div>`).join('')}
+    <button class="mais" data-acao="novo-item">+ Novo item do casamento</button>`;
+}
+
+// ---------- PRÊMIOS ----------
+function vPremios() {
+  const grupos = [['semana', '🗓️ Da semana', 'pequeno, mas que dá vontade'], ['mes', '📅 Do mês', 'um programa'], ['ano', '🏆 Do ano', 'o grande']];
+  return `${topo('Prêmios', 'quem perde paga ou faz')}
+    ${grupos.map(([id, t, sub]) => {
+      const l = st.dados.premios.filter((x) => x.periodo === id);
+      return `<div class="secao"><h2>${t}</h2><span class="sub">${sub}</span></div>
+      <div class="cartao">${l.map((x) => `<div class="premio"><span>${x.secreto ? '🔒 ' : ''}${esc(x.descricao)}${x.secreto ? ` <small style="color:var(--suave)">(secreto até ${P.formatarData(x.revelar_em || '2027-12-31')})</small>` : ''}</span>
+        <button class="x" data-acao="apagar-premio" data-id="${x.id}" aria-label="Apagar">×</button></div>`).join('')
+        || `<div class="vazio" style="padding:8px">${id === 'ano' ? 'O prêmio do ano pode ser secreto: só quem cadastrar vê até 31/12.' : 'Nenhum prêmio ainda.'}</div>`}
+        <button class="mais" data-acao="novo-premio" data-per="${id}">+ Adicionar</button></div>`;
+    }).join('')}
+    <div class="secao"><h2>Como funciona</h2></div>
+    <div class="cartao" style="font-size:14px">
+      <p style="margin-top:0">• Cada um tem o próprio plano. Ganha quem cumprir a <b>maior porcentagem</b> do próprio plano (empate: mais pontos).</p>
+      <p>• Metas do casal dão pontos para os dois.</p>
+      <p>• <b>Semana perfeita</b> (toda a rotina da semana cumprida): +5 automático. Mês inteiro sem doce: +10.</p>
+      <p style="margin-bottom:0">• A semana fecha domingo à noite e o mês no dia 1. O bot manda o resultado no grupo.</p>
+    </div>`;
+}
+
+// ======================= ações =======================
+async function inserirRegistro(m, extra = {}) {
+  const pessoa = m.dono === 'casal' ? st.ver : m.dono;
+  const novo = await api.inserir('registros', { meta_id: m.id, pessoa_id: pessoa, data: st.dia, quantidade: 1, origem: 'app', ...extra });
+  st.dados.registros = [...st.dados.registros, novo];
+}
+async function apagarRegistro(id) {
+  await api.apagar('registros', id);
+  st.dados.registros = st.dados.registros.filter((r) => r.id !== id);
+}
+const meta = (id) => st.dados.metas.find((m) => m.id === id);
+
+const acoes = {
+  aba: ({ id }) => { st.aba = id; history.replaceState(null, '', '#' + id); desenhar(); scrollTo(0, 0); },
+  ver: ({ p }) => { st.ver = p; desenhar(); },
+  filtro: ({ p }) => { st.filtro = p; desenhar(); },
+  dia: ({ n }) => { st.dia = P.addDias(st.dia, Number(n)); desenhar(); },
+  per: ({ id }) => { st.per = id; desenhar(); },
+  ref: ({ n }) => { moverRef(Number(n)); desenhar(); },
+  async alternar({ meta: id }) {
+    const m = meta(id);
+    const r = regsDe(m, st.ver).find((x) => x.data === st.dia);
+    if (r) await apagarRegistro(r.id); else { await inserirRegistro(m); aviso(`+${num(m.pontos)} pts 🎉`); }
+    desenhar();
+  },
+  async mais({ meta: id }) { const m = meta(id); await inserirRegistro(m); aviso(`+${num(m.pontos)} pts 🎉`); desenhar(); },
+  async menos({ meta: id, tipo }) {
+    const m = meta(id); const [a, b] = P.periodo(tipo, st.dia);
+    const rs = regsDe(m, st.ver).filter((r) => r.data >= a && r.data <= b).sort((x, y) => (x.data === st.dia ? 1 : x.data < y.data ? -1 : 1));
+    if (rs.length) await apagarRegistro(rs[rs.length - 1].id);
+    desenhar();
+  },
+  async checklist({ meta: id }) {
+    const m = meta(id);
+    const rs = st.dados.registros.filter((r) => r.meta_id === id);
+    if (rs.length) { for (const r of rs) await apagarRegistro(r.id); }
+    else {
+      const novo = await api.inserir('registros', { meta_id: id, pessoa_id: st.eu, data: hoje(), quantidade: 1, origem: 'app' });
+      st.dados.registros = [...st.dados.registros, novo];
+      aviso(hoje() >= m.inicio ? `✅ Pronto! +${num(m.pontos)} pts pros dois` : '✅ Marcado como pronto');
+    }
+    desenhar();
+  },
+  'editar-meta': ({ meta: id }) => formMeta(meta(id)),
+  'nova-meta': () => formMeta({ dono: st.filtro, area: 'espiritual', frequencia: 'diaria', alvo: 1, pontos: 1, inicio: '2027-01-01', fim: '2027-12-31', direcao: 'baixar' }),
+  'novo-item': () => formMeta({ dono: 'casal', area: 'casamento', frequencia: 'unica', alvo: 1, pontos: 5, inicio: '2027-01-01', fim: '2027-10-12', prazo: '2027-09-30', checklist: true, responsavel: 'ambos', direcao: 'baixar' }),
+  'novo-premio': ({ per }) => formPremio(per),
+  async 'apagar-premio'({ id }) { if (!confirm('Apagar este prêmio?')) return; await api.apagar('premios', id); st.dados.premios = st.dados.premios.filter((x) => x.id !== id); desenhar(); },
+  'novo-bonus': () => formBonus(),
+  async 'apagar-bonus'({ id }) { if (!confirm('Apagar este bônus?')) return; await api.apagar('bonus', id); st.dados.bonus = st.dados.bonus.filter((x) => x.id !== id); desenhar(); },
+  menu: () => abrirMenu(),
+  fechar: () => fecharModal(),
+};
+
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-acao]');
+  if (!el || st.ocupado) return;
+  if (el.closest('#modal') && el.dataset.acao !== 'fechar') return;
+  const fn = acoes[el.dataset.acao];
+  if (!fn) return;
+  st.ocupado = true;
+  try { await fn(el.dataset, el); } catch (er) { falhou(er); } finally { st.ocupado = false; }
+});
+document.addEventListener('submit', async (e) => {
+  const f = e.target.closest('[data-form="medida"]');
+  if (!f) return;
+  e.preventDefault();
+  const v = parseFloat(String(f.valor.value).replace(',', '.'));
+  if (!v) return aviso('Digite o valor');
+  const m = meta(f.dataset.meta);
+  try {
+    const sem = regsDe(m, st.ver).find((r) => r.data >= P.inicioSemana(st.dia) && r.data <= P.fimSemana(st.dia));
+    if (sem) {
+      await api.atualizar('registros', sem.id, { valor: v, data: st.dia });
+      st.dados.registros = st.dados.registros.map((r) => (r.id === sem.id ? { ...r, valor: v, data: st.dia } : r));
+    } else await inserirRegistro(m, { valor: v });
+    const ok = P.medidaOk(m, { valor: v, data: st.dia });
+    aviso(ok ? `No ritmo! +${num(m.pontos)} pts 💪` : 'Anotado. Bora pra próxima semana! 💪');
+    desenhar();
+  } catch (er) { falhou(er); }
+});
+
+// ======================= modais =======================
+function abrirModal(html, aoEnviar) {
+  $modal.innerHTML = `<div class="folha" role="dialog" aria-modal="true">${html}</div>`;
+  $modal.hidden = false;
+  $modal.onclick = (e) => { if (e.target === $modal) fecharModal(); };
+  const f = $modal.querySelector('form');
+  if (f && aoEnviar) f.onsubmit = async (e) => { e.preventDefault(); try { await aoEnviar(f, e.submitter?.value); fecharModal(); desenhar(); } catch (er) { falhou(er); } };
+  $modal.querySelector('input, select, textarea')?.focus();
+}
+function fecharModal() { $modal.hidden = true; $modal.innerHTML = ''; }
+
+function formMeta(m) {
+  const novo = !m.id;
+  const opt = (obj, atual) => Object.entries(obj).map(([v, t]) => `<option value="${v}" ${v === atual ? 'selected' : ''}>${esc(t)}</option>`).join('');
+  const areas = Object.fromEntries(Object.entries(AREAS).map(([k, a]) => [k, `${a.emoji} ${a.nome}`]));
+  abrirModal(`
+    <h2>${novo ? 'Nova meta' : 'Editar meta'}</h2><p style="color:var(--suave);font-size:13px;margin-top:4px">Mudanças valem para o placar inteiro, inclusive o que já passou.</p>
+    <form>
+      <div class="campo"><label for="f-titulo">Nome</label><input id="f-titulo" name="titulo" required value="${esc(m.titulo)}"></div>
+      <div class="linha2">
+        <div class="campo"><label for="f-dono">De quem</label><select id="f-dono" name="dono">${opt(NOME, m.dono)}</select></div>
+        <div class="campo"><label for="f-area">Área</label><select id="f-area" name="area">${opt(areas, m.area)}</select></div>
+      </div>
+      <div class="campo"><label for="f-freq">Tipo</label><select id="f-freq" name="frequencia">${opt(FREQ, m.frequencia)}</select></div>
+      <div class="campo" data-so="diaria semanal medida"><label>Dias da semana <small>(vazio = todos)</small></label>
+        <div class="dias">${P.DIAS.map((d, i) => `<label><input type="checkbox" name="dias" value="${i}" ${m.dias_semana?.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></div>
+      <div class="linha2">
+        <div class="campo" data-so="semanal mensal"><label for="f-alvo">Quantas vezes</label><input id="f-alvo" name="alvo" type="number" min="1" step="1" value="${esc(m.alvo ?? 1)}"></div>
+        <div class="campo"><label for="f-pontos">Pontos por vez</label><input id="f-pontos" name="pontos" type="number" min="0" step="0.5" value="${esc(m.pontos ?? 1)}"></div>
+      </div>
+      <div class="linha2" data-so="medida">
+        <div class="campo"><label for="f-vi">Valor inicial</label><input id="f-vi" name="valor_inicial" type="number" step="0.1" value="${esc(m.valor_inicial ?? '')}"></div>
+        <div class="campo"><label for="f-va">Valor alvo</label><input id="f-va" name="valor_alvo" type="number" step="0.1" value="${esc(m.valor_alvo ?? '')}"></div>
+      </div>
+      <div class="linha2" data-so="medida">
+        <div class="campo"><label for="f-dir">Objetivo</label><select id="f-dir" name="direcao">${opt({ baixar: 'Baixar (ou manter até)', subir: 'Subir' }, m.direcao)}</select></div>
+        <div class="campo"><label for="f-un">Unidade</label><input id="f-un" name="unidade" value="${esc(m.unidade ?? '')}" placeholder="kg, cm…"></div>
+      </div>
+      <div class="campo" data-so="unica"><label for="f-prazo">Prazo</label><input id="f-prazo" name="prazo" type="date" value="${esc(m.prazo ?? '')}"></div>
+      <div class="linha2">
+        <div class="campo"><label for="f-ini">Começa</label><input id="f-ini" name="inicio" type="date" required value="${esc(m.inicio)}"></div>
+        <div class="campo"><label for="f-fim">Termina</label><input id="f-fim" name="fim" type="date" required value="${esc(m.fim)}"></div>
+      </div>
+      <div class="campo"><label for="f-ano">Meta do ano (texto)</label><input id="f-ano" name="meta_ano" value="${esc(m.meta_ano ?? '')}" placeholder="ex.: 12 livros"></div>
+      <div class="campo"><label for="f-desc">Detalhes e regras</label><textarea id="f-desc" name="descricao">${esc(m.descricao ?? '')}</textarea></div>
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit" value="salvar">Salvar</button></div>
+      ${novo ? '' : '<div class="acoes"><button class="botao perigo" type="submit" value="arquivar" formnovalidate>Arquivar meta</button></div>'}
+    </form>`, async (f, botao) => {
+    if (botao === 'arquivar') {
+      if (!confirm('Arquivar esta meta? Ela sai do app e do placar (o histórico fica guardado).')) throw new Error('cancelado');
+      await api.atualizar('metas', m.id, { ativa: false });
+      st.dados.metas = st.dados.metas.map((x) => (x.id === m.id ? { ...x, ativa: false } : x));
+      return;
+    }
+    const fd = new FormData(f);
+    const n = (k) => (fd.get(k) === '' || fd.get(k) == null ? null : Number(fd.get(k)));
+    const freq = fd.get('frequencia');
+    const campos = {
+      titulo: fd.get('titulo').trim(), dono: fd.get('dono'), area: fd.get('area'), frequencia: freq,
+      dias_semana: ['diaria', 'semanal', 'medida'].includes(freq) && fd.getAll('dias').length ? fd.getAll('dias').map(Number) : null,
+      alvo: ['semanal', 'mensal'].includes(freq) ? n('alvo') || 1 : 1, pontos: n('pontos') ?? 0,
+      valor_inicial: freq === 'medida' ? n('valor_inicial') : null, valor_alvo: freq === 'medida' ? n('valor_alvo') : null,
+      direcao: fd.get('direcao') || 'baixar', unidade: fd.get('unidade') || null,
+      prazo: freq === 'unica' ? fd.get('prazo') || null : null,
+      inicio: fd.get('inicio'), fim: fd.get('fim'), meta_ano: fd.get('meta_ano') || null, descricao: fd.get('descricao') || null,
+      checklist: !!m.checklist, responsavel: m.responsavel ?? null,
+    };
+    if (freq === 'medida' && (campos.valor_inicial == null || campos.valor_alvo == null)) throw new Error('Preencha valor inicial e alvo');
+    if (novo) {
+      const criado = await api.inserir('metas', { ...campos, ordem: st.dados.metas.length, ativa: true });
+      st.dados.metas = [...st.dados.metas, criado];
+    } else {
+      await api.atualizar('metas', m.id, campos);
+      st.dados.metas = st.dados.metas.map((x) => (x.id === m.id ? { ...x, ...campos } : x));
+    }
+  });
+  const sel = $modal.querySelector('[name="frequencia"]');
+  const mostrar = () => $modal.querySelectorAll('[data-so]').forEach((el) => (el.hidden = !el.dataset.so.split(' ').includes(sel.value)));
+  sel.onchange = mostrar; mostrar();
+}
+
+function formPremio(per) {
+  abrirModal(`<h2>Novo prêmio</h2>
+    <form>
+      <div class="campo"><label for="p-per">Para</label><select id="p-per" name="periodo">
+        <option value="semana" ${per === 'semana' ? 'selected' : ''}>Quem ganhar a semana</option>
+        <option value="mes" ${per === 'mes' ? 'selected' : ''}>Quem ganhar o mês</option>
+        <option value="ano" ${per === 'ano' ? 'selected' : ''}>Quem ganhar o ano</option></select></div>
+      <div class="campo"><label for="p-desc">Prêmio</label><input id="p-desc" name="descricao" required></div>
+      <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" name="secreto"> Secreto (só eu vejo até 31/12)</label>
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit">Salvar</button></div>
+    </form>`, async (f) => {
+    const novo = await api.inserir('premios', { periodo: f.periodo.value, descricao: f.descricao.value.trim(), secreto: f.secreto.checked, revelar_em: '2027-12-31' });
+    st.dados.premios = [...st.dados.premios, novo];
+  });
+}
+
+function formBonus() {
+  abrirModal(`<h2>Dar bônus</h2>
+    <form>
+      <div class="campo"><label for="b-p">Para</label><select id="b-p" name="pessoa_id">${P.PESSOAS.map((p) => `<option value="${p}">${EMO[p]} ${NOME[p]}</option>`).join('')}</select></div>
+      <div class="linha2"><div class="campo"><label for="b-pts">Pontos</label><input id="b-pts" name="pontos" type="number" step="1" value="50" required></div>
+        <div class="campo"><label for="b-data">Data</label><input id="b-data" name="data" type="date" value="${hoje()}" required></div></div>
+      <div class="campo"><label for="b-motivo">Motivo</label><input id="b-motivo" name="motivo" required placeholder="ex.: Meta do ano cumprida: 12 livros"></div>
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit">Dar bônus</button></div>
+    </form>`, async (f) => {
+    const novo = await api.inserir('bonus', { pessoa_id: f.pessoa_id.value, pontos: Number(f.pontos.value), data: f.data.value, motivo: f.motivo.value.trim() });
+    st.dados.bonus = [...st.dados.bonus, novo];
+  });
+}
+
+function abrirMenu() {
+  abrirModal(`<h2>${EMO[st.eu]} ${NOME[st.eu]}</h2>
+    ${DEMO ? '<p style="color:var(--suave)">Você está no <b>modo demonstração</b>: os dados são de exemplo e ficam só neste navegador. O "hoje" foi fixado em 20/01/2027 para mostrar o jogo andando.</p>' : ''}
+    <div class="cartao plano"><b>📱 WhatsApp</b><p style="margin:6px 0 0;font-size:14px;color:var(--suave)">No grupo, mandem <b>ativar bot</b> (uma vez). Depois cada um manda <b>sou Otávio</b> ou <b>sou Luísa</b>. Aí é só contar: "treinei hoje", "li o capítulo", "pesei 60,4".</p></div>
+    <div class="acoes"><button class="botao sec" data-acao="fechar">Fechar</button><button class="botao perigo" id="sair">${DEMO ? 'Reiniciar demonstração' : 'Sair'}</button></div>`);
+  document.getElementById('sair').onclick = async () => { fecharModal(); await api.sair(); iniciar(); };
+}
+
+addEventListener('hashchange', () => {
+  const h = location.hash.slice(1);
+  if (st.dados && st.eu && ABAS.some(([id]) => id === h) && h !== st.aba) { st.aba = h; fecharModal(); desenhar(); scrollTo(0, 0); }
+});
+
+iniciar();
