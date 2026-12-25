@@ -1,7 +1,7 @@
 // Camada de dados: Supabase de verdade, ou modo demonstração (localStorage).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=7';
-import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=7';
-import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=7';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=8';
+import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=8';
+import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=8';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
 
@@ -37,6 +37,7 @@ const CHAVE_DEMO = 'metas2027-demo-v1';
 const HOJE_DEMO = '2027-01-20';
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2));
 
+const CONTAS_DEMO = () => [];
 function gerarDemo() {
   const metas = METAS_SEED.map((m) => ({ alvo: 1, direcao: 'baixar', checklist: false, ativa: true, ...m, id: uid() }));
   const registros = [];
@@ -71,13 +72,15 @@ function gerarDemo() {
     pessoas: PESSOAS_SEED.map((p) => ({ ...p, whatsapp_ids: [] })),
     metas, registros, bonus: [],
     fornecedores: [], pagamentos: [], convidados: [], ajustes: [],
+    contas: CONTAS_DEMO(),
     premios: PREMIOS_SEED.map((p) => ({ id: uid(), secreto: false, ...p })),
   };
 }
 function lerDemo() {
   try {
     const j = localStorage.getItem(CHAVE_DEMO);
-    if (j) { const d = JSON.parse(j); for (const k of ['fornecedores', 'pagamentos', 'convidados', 'ajustes']) d[k] ||= []; return d; }
+    if (j) { const d = JSON.parse(j); for (const k of ['fornecedores', 'pagamentos', 'convidados', 'ajustes', 'contas']) d[k] ||= [];
+      if (!d.contas.length) d.contas = CONTAS_DEMO(); return d; }
   } catch { /* sem armazenamento */ }
   const d = gerarDemo(); salvarDemo(d); return d;
 }
@@ -106,7 +109,7 @@ export const api = {
     const j = await chamar('carregar');
     euCache = j.eu;
     return { pessoas: j.pessoas, metas: j.metas, registros: j.registros, bonus: j.bonus, premios: j.premios,
-      fornecedores: j.fornecedores || [], pagamentos: j.pagamentos || [], convidados: j.convidados || [], ajustes: j.ajustes || [] };
+      fornecedores: j.fornecedores || [], pagamentos: j.pagamentos || [], convidados: j.convidados || [], ajustes: j.ajustes || [], contas: j.contas || [] };
   },
   async quemSou() { return DEMO ? null : euCache; },
   async vincular(id) { await chamar('vincular', { id }); },
@@ -132,15 +135,15 @@ export const api = {
   },
 
   async inserir(tabela, linha) {
-    if (DEMO) { const d = demo(); const n = { id: uid(), ...linha }; d[tabela] = [...d[tabela], n]; salvarDemo(d); return n; }
+    if (DEMO) { const d = demo(); tabela = tabela === 'contas_fixas' ? 'contas' : tabela; const n = { id: uid(), ...linha }; d[tabela] = [...d[tabela], n]; salvarDemo(d); return n; }
     return chamar('inserir', { tabela, linha });
   },
   async atualizar(tabela, id, campos) {
-    if (DEMO) { const d = demo(); d[tabela] = d[tabela].map((x) => (x.id === id ? { ...x, ...campos } : x)); salvarDemo(d); return; }
+    if (DEMO) { const d = demo(); tabela = tabela === 'contas_fixas' ? 'contas' : tabela; d[tabela] = d[tabela].map((x) => (x.id === id ? { ...x, ...campos } : x)); salvarDemo(d); return; }
     await chamar('atualizar', { tabela, id, campos });
   },
   async apagar(tabela, id) {
-    if (DEMO) { const d = demo(); d[tabela] = d[tabela].filter((x) => x.id !== id); salvarDemo(d); return; }
+    if (DEMO) { const d = demo(); tabela = tabela === 'contas_fixas' ? 'contas' : tabela; d[tabela] = d[tabela].filter((x) => x.id !== id); salvarDemo(d); return; }
     await chamar('apagar', { tabela, id });
   },
 

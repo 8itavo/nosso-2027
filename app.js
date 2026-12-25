@@ -1,6 +1,6 @@
-import * as P from './pontuacao.js?v=7';
-import { api, DEMO } from './dados.js?v=7';
-import { AREAS } from './seed.js?v=7';
+import * as P from './pontuacao.js?v=8';
+import { api, DEMO } from './dados.js?v=8';
+import { AREAS } from './seed.js?v=8';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -195,6 +195,7 @@ function vHoje() {
   return `${topo('Nosso 2027', dataTxt)}
     ${contagem()}
     ${antes2027 ? `<div class="cartao plano"><b>O jogo começa em 1º de janeiro.</b><div class="sub" style="color:var(--suave);font-size:14px">Até lá, dá pra revisar as metas, os prêmios e marcar o que já está pronto do casamento.</div></div>` : ''}
+    ${cartaoContas()}
     <div class="cartao"><div class="secao" style="margin:0 0 10px"><h2>Semana</h2><button class="link" data-acao="aba" data-id="placar">ver placar ›</button></div>${duelo(sem)}</div>
 
     ${chipsPessoa(p, 'ver')}
@@ -768,6 +769,63 @@ function formNumero(titulo, rotulo, chave, atual) {
   async (f) => { await salvarAjuste(chave, String(Number(f.v.value))); });
 }
 
+// ---------- CONTAS FIXAS DO MÊS ----------
+function estadoConta(c, h) {
+  const mes = h.slice(0, 7), d = Number(h.slice(8));
+  if (c.feito_mes === mes) return { cls: 'feito', txt: 'feito este mês ✓', urgente: false };
+  if (d > c.dia) return { cls: 'atrasado', txt: `era dia ${c.dia}`, urgente: true };
+  if (d === c.dia) return { cls: 'atrasado', txt: 'é hoje!', urgente: true };
+  if (d >= c.dia - (c.antecedencia || 0)) return { cls: '', txt: 'amanhã', urgente: true };
+  return { cls: '', txt: `dia ${c.dia}`, urgente: false };
+}
+function cartaoContas() {
+  const contas = (st.dados.contas || []).filter((c) => c.ativa !== false);
+  const h = hoje();
+  const mesNome = P.MESES[Number(h.slice(5, 7)) - 1];
+  return `<div class="cartao">
+    <div class="secao" style="margin:0 0 8px"><h2>📌 Contas de ${mesNome}</h2><button class="link" data-acao="conta" data-id="">+ conta</button></div>
+    ${contas.length ? `<div class="lista">${contas.map((c) => {
+      const e = estadoConta(c, h);
+      const quem = c.responsavel === 'ambos' ? '💑' : EMO[c.responsavel] + ' ' + NOME[c.responsavel];
+      return `<div class="item ${e.cls}" style="box-shadow:none;border:1px solid var(--linha)">
+        <button class="marcar" data-acao="conta-feita" data-id="${c.id}" aria-label="${e.cls === 'feito' ? 'Desmarcar' : 'Marcar como feita'}: ${esc(c.titulo)}">${e.cls === 'feito' ? '✓' : ''}</button>
+        <button class="corpo item-texto" data-acao="conta" data-id="${c.id}"><div class="titulo">${esc(c.titulo)}${c.valor ? ` · ${reais(c.valor)}` : ''}</div>
+          <div class="info">${e.urgente ? '<b>' : ''}${e.txt}${e.urgente ? '</b>' : ''} · ${quem}</div></button>
+      </div>`;
+    }).join('')}</div>` : '<div class="vazio" style="padding:6px">Nenhuma conta fixa.</div>'}
+  </div>`;
+}
+function formConta(c) {
+  const novo = !c;
+  c = c || { titulo: '', dia: 10, valor: '', responsavel: 'ambos', antecedencia: 1, detalhes: '' };
+  abrirModal(`<h2>${novo ? 'Nova conta fixa' : esc(c.titulo)}</h2>
+    <p style="color:var(--suave);font-size:13px;margin-top:4px">Aparece aqui e no "bom dia" do WhatsApp, com antecedência, até alguém marcar como feita no mês.</p>
+    <form>
+      <div class="campo"><label for="k-t">O que é</label><input id="k-t" name="titulo" required value="${esc(c.titulo)}" placeholder="ex.: Pagar a parcela do casamento"></div>
+      <div class="linha2">
+        <div class="campo"><label for="k-d">Todo dia</label><input id="k-d" name="dia" type="number" min="1" max="28" required value="${esc(c.dia)}"></div>
+        <div class="campo"><label for="k-v">Valor (opcional)</label><input id="k-v" name="valor" type="number" min="0" step="0.01" inputmode="decimal" value="${esc(c.valor ?? '')}"></div>
+      </div>
+      <div class="linha2">
+        <div class="campo"><label for="k-r">Quem cuida</label><select id="k-r" name="responsavel">${[['otavio', 'Otávio'], ['luisa', 'Luísa'], ['ambos', 'Os dois']].map(([v, t]) => `<option value="${v}" ${v === c.responsavel ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="campo"><label for="k-a">Avisar antes</label><select id="k-a" name="antecedencia">${[0, 1, 2, 3, 5].map((n) => `<option value="${n}" ${Number(c.antecedencia) === n ? 'selected' : ''}>${n === 0 ? 'só no dia' : n === 1 ? '1 dia antes' : n + ' dias antes'}</option>`).join('')}</select></div>
+      </div>
+      <div class="campo"><label for="k-det">Detalhes</label><textarea id="k-det" name="detalhes">${esc(c.detalhes || '')}</textarea></div>
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit" value="salvar">Salvar</button></div>
+      ${novo ? '' : '<div class="acoes"><button class="botao perigo" type="submit" value="apagar" formnovalidate>Apagar conta</button></div>'}
+    </form>`, async (f, botao) => {
+    if (botao === 'apagar') {
+      if (!confirm('Apagar esta conta fixa?')) throw new Error('cancelado');
+      await api.apagar('contas_fixas', c.id);
+      st.dados.contas = st.dados.contas.filter((x) => x.id !== c.id);
+      return;
+    }
+    const campos = { titulo: f.titulo.value.trim(), dia: Number(f.dia.value), valor: f.valor.value === '' ? null : Number(f.valor.value), responsavel: f.responsavel.value, antecedencia: Number(f.antecedencia.value), detalhes: f.detalhes.value || null, ativa: true };
+    if (novo) { const n = await api.inserir('contas_fixas', campos); st.dados.contas = [...st.dados.contas, n].sort((a, b) => a.dia - b.dia); }
+    else { await api.atualizar('contas_fixas', c.id, campos); st.dados.contas = st.dados.contas.map((x) => (x.id === c.id ? { ...x, ...campos } : x)).sort((a, b) => a.dia - b.dia); }
+  });
+}
+
 // ---------- PRÊMIOS ----------
 function vPremios() {
   const grupos = [['semana', '🗓️ Da semana', 'pequeno, mas que dá vontade'], ['mes', '📅 Do mês', 'um programa'], ['ano', '🏆 Do ano', 'o grande']];
@@ -809,6 +867,16 @@ const acoes = {
   per: ({ id }) => { st.per = id; desenhar(); },
   conq: ({ p }) => { st.conq = p; desenhar(); },
   casa: ({ id }) => { st.casa = id; desenhar(); },
+  conta: ({ id }) => formConta(id ? st.dados.contas.find((c) => c.id === id) : null),
+  async 'conta-feita'({ id }) {
+    const c = st.dados.contas.find((x) => x.id === id);
+    const mes = hoje().slice(0, 7);
+    const feito_mes = c.feito_mes === mes ? null : mes;
+    await api.atualizar('contas_fixas', id, { feito_mes });
+    st.dados.contas = st.dados.contas.map((x) => (x.id === id ? { ...x, feito_mes } : x));
+    if (feito_mes) aviso('Feito ✅ O lembrete deste mês para.');
+    desenhar();
+  },
   orcamento: () => formNumero('Orçamento do casamento', 'Valor total (R$)', 'orcamento', ajuste('orcamento')?.valor),
   'meta-convidados': () => formNumero('Meta de convidados', 'Quantas pessoas no máximo', 'convidados_meta', ajuste('convidados_meta')?.valor),
   fornecedor: ({ id }) => formFornecedor(id ? st.dados.fornecedores.find((f) => f.id === id) : null),
