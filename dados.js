@@ -1,7 +1,7 @@
 // Camada de dados: Supabase de verdade, ou modo demonstração (localStorage).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=4';
-import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=4';
-import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=4';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=5';
+import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=5';
+import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=5';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
 
@@ -108,6 +108,17 @@ export const api = {
   },
   async quemSou() { return DEMO ? null : euCache; },
   async vincular(id) { await chamar('vincular', { id }); },
+  async codigoSenha() { return chamar('codigo_senha'); },
+  async trocarSenha(senha) { ok(await (await cliente()).auth.updateUser({ password: senha })); },
+  async redefinirSenha(dados) {
+    const r = await fetch(`${SUPABASE_URL}/functions/v1/api?redefinir=1`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: SUPABASE_KEY },
+      body: JSON.stringify(dados),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.erro || `erro ${r.status}`);
+  },
   async cadastrar(dados) {
     const r = await fetch(`${SUPABASE_URL}/functions/v1/api?cadastro=1`, {
       method: 'POST',

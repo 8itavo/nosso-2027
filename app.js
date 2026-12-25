@@ -1,6 +1,6 @@
-import * as P from './pontuacao.js?v=4';
-import { api, DEMO } from './dados.js?v=4';
-import { AREAS } from './seed.js?v=4';
+import * as P from './pontuacao.js?v=5';
+import { api, DEMO } from './dados.js?v=5';
+import { AREAS } from './seed.js?v=5';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
@@ -57,6 +57,7 @@ function telaEntrada(msg = '') {
         ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
         <button class="botao largo" type="submit">Entrar</button>
         <button class="botao sec largo" type="button" id="primeiro" style="margin-top:8px">Primeiro acesso</button>
+        <button class="link" type="button" id="esqueci" style="display:block;margin:14px auto 0">Esqueci a senha</button>
       </form>
     </div>`;
   const f = document.getElementById('form-entrar');
@@ -65,6 +66,36 @@ function telaEntrada(msg = '') {
     try { await api.entrar(f.email.value.trim(), f.senha.value); iniciar(); } catch (er) { telaEntrada('E-mail ou senha incorretos.'); }
   };
   document.getElementById('primeiro').onclick = () => telaCadastro();
+  document.getElementById('esqueci').onclick = () => telaRedefinir();
+}
+
+function telaRedefinir(msg = '') {
+  $app.innerHTML = `
+    <div class="entrada">
+      <h1>Nova senha</h1>
+      <p>Peça pro seu amor abrir o app, tocar no menu <b>⋯</b> (lá em cima) e em <b>Gerar código de senha</b>. O código vale 30 minutos.</p>
+      <form id="form-red">
+        <div class="campo"><label for="r-email">Seu e-mail</label><input id="r-email" name="email" type="email" autocomplete="email" required></div>
+        <div class="campo"><label for="r-cod">Código</label><input id="r-cod" name="codigo" required autocomplete="off" autocapitalize="characters"></div>
+        <div class="campo"><label for="r-senha">Nova senha</label><input id="r-senha" name="senha" type="password" autocomplete="new-password" minlength="6" required></div>
+        <div class="campo"><label for="r-senha2">Repita a senha</label><input id="r-senha2" name="senha2" type="password" autocomplete="new-password" minlength="6" required></div>
+        ${msg ? `<div class="erro">${esc(msg)}</div>` : ''}
+        <button class="botao largo" type="submit">Salvar e entrar</button>
+        <button class="botao sec largo" type="button" id="voltar" style="margin-top:8px">Voltar</button>
+      </form>
+    </div>`;
+  const f = document.getElementById('form-red');
+  document.getElementById('voltar').onclick = () => telaEntrada();
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    if (f.senha.value !== f.senha2.value) return telaRedefinir('As senhas não são iguais.');
+    const email = f.email.value.trim();
+    try {
+      await api.redefinirSenha({ email, codigo: f.codigo.value, senha: f.senha.value });
+      await api.entrar(email, f.senha.value);
+      iniciar();
+    } catch (er) { telaRedefinir(er.message); }
+  };
 }
 
 function telaCadastro(msg = '') {
@@ -334,7 +365,8 @@ function cartaoMeta(m, ref) {
   if (m.frequencia === 'medida') {
     const regs = regsDe(m, p).filter((r) => r.valor != null).sort((x, y) => (x.data < y.data ? -1 : 1));
     const ult = regs[regs.length - 1];
-    extra = `<div class="desc">Alvo de hoje: <b>${num(P.alvoMedida(m, ref))} ${esc(m.unidade || '')}</b>${ult ? ` · última medição: <b>${num(ult.valor)}</b> em ${P.formatarData(ult.data)}` : ''}</div>`;
+    extra = `<div class="desc">Alvo de hoje: <b>${num(P.alvoMedida(m, ref))} ${esc(m.unidade || '')}</b>${ult ? ` · última medição: <b>${num(ult.valor)}</b> em ${P.formatarData(ult.data)}` : ''}</div>`
+      + graficoMedida(m, regs, COR[m.dono] || 'var(--ouro)');
   }
   return `<div class="cartao meta-cartao">
     <div class="cab"><div><h3>${esc(m.titulo)}</h3><div class="freq">${esc(P.descreverFrequencia(m))}${m.meta_ano ? ` · 🎯 ${esc(m.meta_ano)}` : ''}</div></div>
@@ -343,6 +375,34 @@ function cartaoMeta(m, ref) {
     <div class="grade">${celulas}</div>
     <div style="text-align:right;margin-top:6px"><button class="link" data-acao="editar-meta" data-meta="${m.id}">Editar</button></div>
   </div>`;
+}
+
+// Gráfico do peso: linha tracejada = ritmo até a meta; pontos = pesagens (verde no ritmo, laranja acima)
+function graficoMedida(m, regs, cor) {
+  const W = 320, H = 150, E = 34, D = 10, T = 12, B = 22;
+  const dias = Math.max(1, P.diffDias(m.inicio, m.fim));
+  const valores = [Number(m.valor_inicial), Number(m.valor_alvo), ...regs.map((r) => Number(r.valor))];
+  let lo = Math.min(...valores), hi = Math.max(...valores);
+  if (hi - lo < 2) { lo -= 1; hi += 1; }
+  lo = Math.floor(lo - 0.3); hi = Math.ceil(hi + 0.3);
+  const x = (d) => E + ((W - E - D) * Math.min(dias, Math.max(0, P.diffDias(m.inicio, d)))) / dias;
+  const y = (v) => T + ((H - T - B) * (hi - v)) / (hi - lo);
+  const marcas = [];
+  for (let v = lo; v <= hi; v += Math.max(1, Math.round((hi - lo) / 4))) marcas.push(v);
+  const meses = [];
+  for (let d = P.inicioMes(m.inicio); d <= m.fim; d = P.addDias(P.fimMes(d), 1)) if (d >= m.inicio) meses.push(d);
+  const passo = Math.max(1, Math.ceil(meses.length / 6));
+  const h = hoje();
+  const linhaReal = regs.length > 1 ? `<polyline fill="none" stroke="${cor}" stroke-width="2" points="${regs.map((r) => `${x(r.data).toFixed(1)},${y(Number(r.valor)).toFixed(1)}`).join(' ')}"/>` : '';
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Gráfico de ${esc(m.titulo)}" style="width:100%;height:auto;margin-top:10px;display:block">
+    ${marcas.map((v) => `<line x1="${E}" x2="${W - D}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linha)" stroke-width="1"/><text x="${E - 6}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="var(--suave)">${v}</text>`).join('')}
+    ${meses.filter((_, i) => i % passo === 0).map((d) => `<text x="${x(d)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="var(--suave)">${P.MESES[Number(d.slice(5, 7)) - 1].slice(0, 3)}</text>`).join('')}
+    ${h >= m.inicio && h <= m.fim ? `<line x1="${x(h)}" x2="${x(h)}" y1="${T}" y2="${H - B}" stroke="var(--ouro)" stroke-width="1" stroke-dasharray="2 3"/>` : ''}
+    <line x1="${x(m.inicio)}" y1="${y(Number(m.valor_inicial))}" x2="${x(m.fim)}" y2="${y(Number(m.valor_alvo))}" stroke="var(--suave)" stroke-width="1.5" stroke-dasharray="5 4"/>
+    <text x="${W - D}" y="${y(Number(m.valor_alvo)) - 6}" font-size="10" text-anchor="end" fill="var(--suave)">meta ${num(m.valor_alvo)}</text>
+    ${linhaReal}
+    ${regs.map((r) => `<circle cx="${x(r.data).toFixed(1)}" cy="${y(Number(r.valor)).toFixed(1)}" r="3.5" fill="${P.medidaOk(m, r) ? 'var(--ok)' : 'var(--alerta)'}"><title>${P.formatarData(r.data)}: ${num(r.valor)}</title></circle>`).join('')}
+  </svg>${regs.length ? '' : '<div class="desc" style="text-align:center">A linha tracejada é o ritmo até a meta. As pesagens aparecem aqui.</div>'}`;
 }
 
 // ---------- CASAMENTO ----------
@@ -583,9 +643,32 @@ function formBonus() {
 function abrirMenu() {
   abrirModal(`<h2>${EMO[st.eu]} ${NOME[st.eu]}</h2>
     ${DEMO ? '<p style="color:var(--suave)">Você está no <b>modo demonstração</b>: os dados são de exemplo e ficam só neste navegador. O "hoje" foi fixado em 20/01/2027 para mostrar o jogo andando.</p>' : ''}
-    <div class="cartao plano"><b>📱 WhatsApp</b><p style="margin:6px 0 0;font-size:14px;color:var(--suave)">No grupo, mandem <b>ativar bot</b> (uma vez). Depois cada um manda <b>sou Otávio</b> ou <b>sou Luísa</b>. Aí é só contar: "treinei hoje", "li o capítulo", "pesei 60,4".</p></div>
+    <div class="cartao plano"><b>📱 WhatsApp</b><p style="margin:6px 0 0;font-size:14px;color:var(--suave)">No grupo "Nosso 2027", é só contar pro bot: "treinei hoje", "li o capítulo", "pesei 60,4", "como tá o placar?". Ele responde em até 1 minuto.</p></div>
+    ${DEMO ? '' : `<div class="cartao plano"><b>🔑 Senha</b>
+      <div class="acoes"><button class="botao sec" id="trocar-senha">Trocar minha senha</button></div>
+      <div class="acoes"><button class="botao sec" id="gerar-codigo">Gerar código de senha pra ${NOME[st.eu === 'otavio' ? 'luisa' : 'otavio']}</button></div>
+      <div id="codigo-gerado" style="font-size:14px;margin-top:8px"></div></div>`}
     <div class="acoes"><button class="botao sec" data-acao="fechar">Fechar</button><button class="botao perigo" id="sair">${DEMO ? 'Reiniciar demonstração' : 'Sair'}</button></div>`);
   document.getElementById('sair').onclick = async () => { fecharModal(); await api.sair(); iniciar(); };
+  if (DEMO) return;
+  document.getElementById('gerar-codigo').onclick = async () => {
+    try {
+      const { codigo, para } = await api.codigoSenha();
+      document.getElementById('codigo-gerado').innerHTML = `Código pra ${NOME[para]}: <b style="font-size:20px;letter-spacing:2px">${esc(codigo)}</b><br><span style="color:var(--suave)">Vale 30 minutos. Na tela de login, ${NOME[para]} toca em "Esqueci a senha".</span>`;
+    } catch (e) { falhou(e); }
+  };
+  document.getElementById('trocar-senha').onclick = () => {
+    abrirModal(`<h2>Trocar minha senha</h2>
+      <form>
+        <div class="campo"><label for="t-s1">Nova senha</label><input id="t-s1" name="s1" type="password" autocomplete="new-password" minlength="6" required></div>
+        <div class="campo"><label for="t-s2">Repita a senha</label><input id="t-s2" name="s2" type="password" autocomplete="new-password" minlength="6" required></div>
+        <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit">Salvar</button></div>
+      </form>`, async (f) => {
+      if (f.s1.value !== f.s2.value) throw new Error('As senhas não são iguais');
+      await api.trocarSenha(f.s1.value);
+      aviso('Senha trocada ✅');
+    });
+  };
 }
 
 addEventListener('hashchange', () => {
