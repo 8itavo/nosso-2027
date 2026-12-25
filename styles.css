@@ -209,3 +209,13 @@ input, select, textarea { font: inherit; color: var(--texto); }
 .conquista .medalhas { font-size: 17px; margin-top: 4px; letter-spacing: 2px; }
 .conquista .medalhas .apagada { filter: grayscale(1); opacity: .25; }
 .conquista .info { font-size: 12px; color: var(--suave); margin-top: 2px; }
+
+/* casamento: gastos e convidados */
+.resumo-gastos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 4px; }
+.resumo-gastos > div { background: var(--cartao-2); border-radius: 12px; padding: 8px; text-align: center; }
+.resumo-gastos small { display: block; font-size: 11px; color: var(--suave); }
+.resumo-gastos b { font-size: 15px; font-variant-numeric: tabular-nums; }
+.rot-barra { display: flex; justify-content: space-between; font-size: 12px; color: var(--suave); margin: 10px 0 4px; }
+.item-botao { width: 100%; border: 0; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.item-texto { border: 0; background: none; text-align: left; padding: 0; font: inherit; color: inherit; cursor: pointer; }
+.busca { width: 100%; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--linha); background: var(--cartao); margin: 10px 0 4px; }

@@ -1,12 +1,12 @@
-import * as P from './pontuacao.js?v=6';
-import { api, DEMO } from './dados.js?v=6';
-import { AREAS } from './seed.js?v=6';
+import * as P from './pontuacao.js?v=7';
+import { api, DEMO } from './dados.js?v=7';
+import { AREAS } from './seed.js?v=7';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
 const $aviso = document.getElementById('aviso');
 
-const st = { conq: null, dados: null, eu: null, ver: 'otavio', aba: 'hoje', dia: null, per: 'semana', ref: null, filtro: 'otavio', ocupado: false };
+const st = { casa: 'checklist', filtroConv: 'todos', buscaConv: '', conq: null, dados: null, eu: null, ver: 'otavio', aba: 'hoje', dia: null, per: 'semana', ref: null, filtro: 'otavio', ocupado: false };
 const NOME = { otavio: 'Otávio', luisa: 'Luísa', casal: 'Casal' };
 const EMO = { otavio: '👤', luisa: '👩', casal: '💑' };
 const COR = { otavio: 'var(--otavio)', luisa: 'var(--luisa)', casal: 'var(--casal)' };
@@ -540,13 +540,232 @@ function vCasamento() {
     grupos.get(k).push(m);
   }
   const nomeGrupo = (k) => (k === 'sem prazo' ? k : `até ${P.MESES[Number(k.slice(5, 7)) - 1]}`);
+  const abas = `<div class="chips" style="margin-bottom:12px">${[['checklist', '✅ Checklist'], ['gastos', '💰 Gastos'], ['convidados', '👥 Convidados']]
+    .map(([id, t]) => `<button class="chip" data-acao="casa" data-id="${id}" aria-pressed="${st.casa === id}">${t}</button>`).join('')}</div>`;
+  if (st.casa === 'gastos') return `${topo('Casamento', '12 de outubro de 2027')}${abas}${vGastos()}`;
+  if (st.casa === 'convidados') return `${topo('Casamento', '12 de outubro de 2027')}${abas}${vConvidados()}`;
   return `${topo('Casamento', '12 de outubro de 2027')}
+    ${abas}
     ${contagem()}
     <div class="cartao"><div style="display:flex;justify-content:space-between;margin-bottom:8px"><b>Checklist</b><span>${prontos} de ${itens.length} prontos</span></div>
       <div class="barra progresso-grande" style="--cor:var(--ok)"><i style="width:${larg(prontos, itens.length)}%"></i></div>
       <div style="color:var(--suave);font-size:13px;margin-top:8px">Cada item vale +5 pros dois (metade se passar do prazo). O que já estava pronto antes de 2027 fica marcado, mas não pontua.</div></div>
     ${[...grupos].map(([k, l]) => `<div class="grupo-prazo"><h3>${nomeGrupo(k)}</h3><div class="lista">${l.map(itemChecklist).join('')}</div></div>`).join('')}
     <button class="mais" data-acao="novo-item">+ Novo item do casamento</button>`;
+}
+
+// ---------- GASTOS DO CASAMENTO ----------
+const CATEGORIAS = ['Local', 'Buffet', 'Foto e vídeo', 'Decoração e flores', 'Música', 'Vestido e traje', 'Bolo e doces', 'Convites', 'Alianças', 'Beleza', 'Cerimonial', 'Lua de mel', 'Outros'];
+const reais = (v) => Number(v || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const ajuste = (chave) => st.dados.ajustes?.find((a) => a.chave === chave);
+async function salvarAjuste(chave, valor) {
+  const a = ajuste(chave);
+  if (a) { await api.atualizar('ajustes', a.id, { valor }); st.dados.ajustes = st.dados.ajustes.map((x) => (x.id === a.id ? { ...x, valor } : x)); }
+  else { const n = await api.inserir('ajustes', { chave, valor }); st.dados.ajustes = [...(st.dados.ajustes || []), n]; }
+}
+function resumoGastos() {
+  const d = st.dados;
+  const contratado = d.fornecedores.reduce((t, f) => t + Number(f.valor_total || 0), 0);
+  const pago = d.pagamentos.filter((p) => p.pago).reduce((t, p) => t + Number(p.valor), 0);
+  const agendado = d.pagamentos.filter((p) => !p.pago).reduce((t, p) => t + Number(p.valor), 0);
+  return { orcamento: Number(ajuste('orcamento')?.valor || 0), contratado, pago, agendado, falta: Math.max(0, contratado - pago) };
+}
+function vGastos() {
+  const d = st.dados, h = hoje(), g = resumoGastos();
+  const proximos = d.pagamentos.filter((p) => !p.pago && p.vencimento && p.vencimento <= P.addDias(h, 45)).sort((a, b) => (a.vencimento < b.vencimento ? -1 : 1));
+  const forn = (id) => d.fornecedores.find((f) => f.id === id);
+  return `
+    <div class="cartao">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>Orçamento</b><button class="link" data-acao="orcamento">${g.orcamento ? reais(g.orcamento) + ' ✎' : 'Definir orçamento'}</button></div>
+      <div class="resumo-gastos">
+        <div><small>Contratado</small><b>${reais(g.contratado)}</b></div>
+        <div><small>Pago</small><b style="color:var(--ok)">${reais(g.pago)}</b></div>
+        <div><small>Falta pagar</small><b>${reais(g.falta)}</b></div>
+      </div>
+      ${g.orcamento ? `<div class="rot-barra"><span>Contratado × orçamento</span><span>${Math.round((100 * g.contratado) / g.orcamento)}%</span></div>
+        <div class="barra" style="--cor:${g.contratado > g.orcamento ? 'var(--alerta)' : 'var(--ouro)'}"><i style="width:${larg(g.contratado, g.orcamento)}%"></i></div>
+        ${g.contratado > g.orcamento ? `<div class="desc" style="color:var(--alerta)">Passou ${reais(g.contratado - g.orcamento)} do orçamento.</div>` : `<div class="desc">Sobram ${reais(g.orcamento - g.contratado)} pra contratar.</div>`}` : ''}
+      <div class="rot-barra"><span>Pago × contratado</span><span>${g.contratado ? Math.round((100 * g.pago) / g.contratado) : 0}%</span></div>
+      <div class="barra" style="--cor:var(--ok)"><i style="width:${larg(g.pago, g.contratado)}%"></i></div>
+    </div>
+    ${proximos.length ? `<div class="secao"><h2>📅 Próximos pagamentos</h2><span class="sub">45 dias</span></div><div class="lista">${proximos.map((p) => {
+      const atrasado = p.vencimento < h;
+      return `<div class="item ${atrasado ? 'atrasado' : ''}"><div class="corpo"><div class="titulo">${esc(forn(p.fornecedor_id)?.nome || 'Fornecedor')} · ${reais(p.valor)}</div>
+        <div class="info">${atrasado ? 'atrasado · venceu ' : 'vence '}${P.formatarData(p.vencimento)}</div></div>
+        <button class="botao sec" data-acao="pagar" data-id="${p.id}">Paguei</button></div>`;
+    }).join('')}</div>` : ''}
+    <div class="secao"><h2>Fornecedores</h2><span class="sub">${d.fornecedores.length}</span></div>
+    <div class="lista">${d.fornecedores.map((f) => {
+      const pgs = d.pagamentos.filter((p) => p.fornecedor_id === f.id);
+      const pagoF = pgs.filter((p) => p.pago).reduce((t, p) => t + Number(p.valor), 0);
+      return `<button class="item item-botao" data-acao="fornecedor" data-id="${f.id}"><div class="corpo"><div class="titulo">${esc(f.nome)}</div>
+        <div class="info">${esc(f.categoria || '')} · ${reais(pagoF)} de ${reais(f.valor_total)}${pgs.length ? ` · ${pgs.filter((p) => p.pago).length}/${pgs.length} parcelas` : ''}</div>
+        <div class="barra" style="height:5px;margin-top:6px;--cor:var(--ok)"><i style="width:${larg(pagoF, Number(f.valor_total))}%"></i></div></div><span style="color:var(--suave)">›</span></button>`;
+    }).join('') || '<div class="vazio">Nenhum fornecedor ainda. Comecem pelos que já fecharam.</div>'}</div>
+    <button class="mais" data-acao="fornecedor" data-id="">+ Fornecedor</button>`;
+}
+function formFornecedor(f) {
+  const novo = !f;
+  f = f || { nome: '', categoria: 'Outros', valor_total: '' };
+  const pgs = novo ? [] : st.dados.pagamentos.filter((p) => p.fornecedor_id === f.id).sort((a, b) => ((a.vencimento || '9') < (b.vencimento || '9') ? -1 : 1));
+  abrirModal(`<h2>${novo ? 'Novo fornecedor' : esc(f.nome)}</h2>
+    <form>
+      <div class="campo"><label for="fo-nome">Nome</label><input id="fo-nome" name="nome" required value="${esc(f.nome)}"></div>
+      <div class="linha2">
+        <div class="campo"><label for="fo-cat">Categoria</label><select id="fo-cat" name="categoria">${CATEGORIAS.map((c) => `<option ${c === f.categoria ? 'selected' : ''}>${c}</option>`).join('')}</select></div>
+        <div class="campo"><label for="fo-valor">Valor total (R$)</label><input id="fo-valor" name="valor_total" type="number" min="0" step="0.01" inputmode="decimal" required value="${esc(f.valor_total)}"></div>
+      </div>
+      <div class="campo"><label for="fo-contato">Contato</label><input id="fo-contato" name="contato" value="${esc(f.contato || '')}" placeholder="telefone, Instagram…"></div>
+      <div class="campo"><label for="fo-notas">Observações</label><textarea id="fo-notas" name="notas">${esc(f.notas || '')}</textarea></div>
+      ${novo ? `<div class="linha2"><div class="campo"><label for="fo-np">Parcelas</label><input id="fo-np" name="nparcelas" type="number" min="0" max="36" value="1"></div>
+        <div class="campo"><label for="fo-pv">1º vencimento</label><input id="fo-pv" name="primeiro" type="date" value="${hoje()}"></div></div>
+        <label style="display:flex;gap:8px;align-items:center;margin-bottom:12px"><input type="checkbox" name="primeira_paga"> A 1ª parcela já foi paga</label>` : ''}
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit" value="salvar">Salvar</button></div>
+      ${novo ? '' : '<div class="acoes"><button class="botao perigo" type="submit" value="apagar" formnovalidate>Apagar fornecedor</button></div>'}
+    </form>
+    ${novo ? '' : `<div class="secao" style="margin-top:18px"><h2>Parcelas</h2></div>
+      <div class="lista">${pgs.map((p) => `<div class="item ${p.pago ? 'feito' : ''}">
+        <button class="marcar" id="pg-${p.id}" aria-label="${p.pago ? 'Desmarcar' : 'Marcar'} como paga">${p.pago ? '✓' : ''}</button>
+        <div class="corpo"><div class="titulo">${reais(p.valor)}</div><div class="info">${p.pago ? `pago${p.pago_em ? ' em ' + P.formatarData(p.pago_em) : ''}` : p.vencimento ? 'vence ' + P.formatarData(p.vencimento) : 'sem data'}</div></div>
+        <button class="x" id="del-${p.id}" aria-label="Apagar parcela">×</button></div>`).join('') || '<div class="vazio" style="padding:6px">Nenhuma parcela.</div>'}</div>
+      <form id="form-parcela" class="linha2" style="margin-top:10px;align-items:end">
+        <div class="campo" style="margin:0"><label for="pa-v">Valor</label><input id="pa-v" name="valor" type="number" min="0" step="0.01" inputmode="decimal" required></div>
+        <div class="campo" style="margin:0"><label for="pa-d">Vencimento</label><input id="pa-d" name="vencimento" type="date" value="${hoje()}"></div>
+        <button class="botao sec" type="submit" style="grid-column:1/-1">+ Parcela</button>
+      </form>`}`, async (fm, botao) => {
+    if (botao === 'apagar') {
+      if (!confirm(`Apagar ${f.nome} e as parcelas?`)) throw new Error('cancelado');
+      await api.apagar('fornecedores', f.id);
+      st.dados.fornecedores = st.dados.fornecedores.filter((x) => x.id !== f.id);
+      st.dados.pagamentos = st.dados.pagamentos.filter((x) => x.fornecedor_id !== f.id);
+      return;
+    }
+    const campos = { nome: fm.nome.value.trim(), categoria: fm.categoria.value, valor_total: Number(fm.valor_total.value), contato: fm.contato.value || null, notas: fm.notas.value || null };
+    if (novo) {
+      const criado = await api.inserir('fornecedores', campos);
+      st.dados.fornecedores = [...st.dados.fornecedores, criado];
+      const n = Math.max(0, Math.min(36, Number(fm.nparcelas.value || 0)));
+      if (n > 0 && campos.valor_total > 0) {
+        const base = Math.floor((campos.valor_total / n) * 100) / 100;
+        const d0 = new Date(fm.primeiro.value + 'T12:00:00Z');
+        for (let i = 0; i < n; i++) {
+          const d = new Date(d0); d.setUTCMonth(d.getUTCMonth() + i);
+          const valor = i === n - 1 ? Math.round((campos.valor_total - base * (n - 1)) * 100) / 100 : base;
+          const paga = i === 0 && fm.primeira_paga.checked;
+          const pg = await api.inserir('pagamentos', { fornecedor_id: criado.id, valor, vencimento: d.toISOString().slice(0, 10), pago: paga, pago_em: paga ? hoje() : null });
+          st.dados.pagamentos = [...st.dados.pagamentos, pg];
+        }
+      }
+    } else {
+      await api.atualizar('fornecedores', f.id, campos);
+      st.dados.fornecedores = st.dados.fornecedores.map((x) => (x.id === f.id ? { ...x, ...campos } : x));
+    }
+  });
+  if (novo) return;
+  const reabrir = () => { desenhar(); formFornecedor(st.dados.fornecedores.find((x) => x.id === f.id)); };
+  for (const p of pgs) {
+    document.getElementById(`pg-${p.id}`).onclick = async () => {
+      try {
+        const c = { pago: !p.pago, pago_em: !p.pago ? hoje() : null };
+        await api.atualizar('pagamentos', p.id, c);
+        st.dados.pagamentos = st.dados.pagamentos.map((x) => (x.id === p.id ? { ...x, ...c } : x));
+        reabrir();
+      } catch (e) { falhou(e); }
+    };
+    document.getElementById(`del-${p.id}`).onclick = async () => {
+      if (!confirm('Apagar esta parcela?')) return;
+      try { await api.apagar('pagamentos', p.id); st.dados.pagamentos = st.dados.pagamentos.filter((x) => x.id !== p.id); reabrir(); } catch (e) { falhou(e); }
+    };
+  }
+  document.getElementById('form-parcela').onsubmit = async (e) => {
+    e.preventDefault();
+    const fp = e.target;
+    try {
+      const pg = await api.inserir('pagamentos', { fornecedor_id: f.id, valor: Number(fp.valor.value), vencimento: fp.vencimento.value || null, pago: false });
+      st.dados.pagamentos = [...st.dados.pagamentos, pg];
+      reabrir();
+    } catch (er) { falhou(er); }
+  };
+}
+
+// ---------- CONVIDADOS ----------
+const STATUS_CONV = { pendente: '⏳', sim: '✅', nao: '❌' };
+function vConvidados() {
+  const todos = st.dados.convidados;
+  const soma = (l) => l.reduce((t, c) => t + Number(c.quantidade || 1), 0);
+  const meta = Number(ajuste('convidados_meta')?.valor || 0);
+  const total = soma(todos), sim = soma(todos.filter((c) => c.confirmado === 'sim')), nao = soma(todos.filter((c) => c.confirmado === 'nao'));
+  const busca = st.buscaConv.toLowerCase();
+  const lista = todos.filter((c) => (st.filtroConv === 'todos' || c.lado === st.filtroConv) && (!busca || `${c.nome} ${c.grupo || ''}`.toLowerCase().includes(busca)));
+  const grupos = new Map();
+  for (const c of lista) { const k = c.grupo || 'Sem grupo'; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(c); }
+  return `
+    <div class="cartao">
+      <div style="display:flex;justify-content:space-between;align-items:center"><b>${total} pessoas na lista</b><button class="link" data-acao="meta-convidados">${meta ? `meta: ${meta} ✎` : 'Definir meta'}</button></div>
+      <div class="resumo-gastos">
+        <div><small>✅ Vão</small><b style="color:var(--ok)">${sim}</b></div>
+        <div><small>⏳ Sem resposta</small><b>${total - sim - nao}</b></div>
+        <div><small>❌ Não vão</small><b>${nao}</b></div>
+      </div>
+      ${meta ? `<div class="rot-barra"><span>Lista × meta</span><span>${total} de ${meta}</span></div><div class="barra" style="--cor:${total > meta ? 'var(--alerta)' : 'var(--ouro)'}"><i style="width:${larg(total, meta)}%"></i></div>` : ''}
+      <div class="desc">👤 Lado do Otávio: ${soma(todos.filter((c) => c.lado === 'otavio'))} · 👩 Lado da Luísa: ${soma(todos.filter((c) => c.lado === 'luisa'))} · 💑 Dos dois: ${soma(todos.filter((c) => c.lado === 'ambos'))}</div>
+      <div class="desc">✉️ Convites enviados: ${soma(todos.filter((c) => c.convite_enviado))} de ${total}</div>
+    </div>
+    <div class="chips">${[['todos', 'Todos'], ['otavio', '👤 Otávio'], ['luisa', '👩 Luísa'], ['ambos', '💑 Dos dois']].map(([id, t]) => `<button class="chip" data-acao="filtro-conv" data-id="${id}" aria-pressed="${st.filtroConv === id}">${t}</button>`).join('')}</div>
+    <input id="busca-conv" class="busca" type="search" placeholder="Buscar nome ou grupo" value="${esc(st.buscaConv)}" aria-label="Buscar convidado">
+    ${[...grupos].map(([g, l]) => `<div class="grupo-prazo"><h3>${esc(g)} · ${soma(l)}</h3><div class="lista">${l.map((c) => `
+      <div class="item ${c.confirmado === 'sim' ? 'feito' : ''}">
+        <button class="marcar" data-acao="status-conv" data-id="${c.id}" aria-label="Mudar resposta de ${esc(c.nome)}">${STATUS_CONV[c.confirmado]}</button>
+        <button class="corpo item-texto" data-acao="convidado" data-id="${c.id}"><div class="titulo">${esc(c.nome)}${c.quantidade > 1 ? ` <small>+${c.quantidade - 1}</small>` : ''}</div>
+          <div class="info">${{ otavio: '👤 Otávio', luisa: '👩 Luísa', ambos: '💑 Dos dois' }[c.lado]}</div></button>
+        <button class="marcar" data-acao="convite-conv" data-id="${c.id}" aria-label="Convite ${c.convite_enviado ? 'enviado' : 'não enviado'}" style="${c.convite_enviado ? '' : 'opacity:.35'}">✉️</button>
+      </div>`).join('')}</div></div>`).join('') || '<div class="vazio">Ninguém na lista ainda.</div>'}
+    <button class="mais" data-acao="convidado" data-id="">+ Convidado</button>
+    <button class="mais" data-acao="varios-convidados">+ Adicionar vários de uma vez</button>
+    <div class="desc" style="text-align:center;margin-top:8px">Toque no ⏳ pra marcar quem vai (✅) ou não vai (❌), e no ✉️ quando o convite for enviado.</div>`;
+}
+function formConvidado(c, varios = false) {
+  const novo = !c;
+  c = c || { nome: '', lado: st.eu || 'ambos', grupo: '', quantidade: 1 };
+  const grupos = [...new Set(st.dados.convidados.map((x) => x.grupo).filter(Boolean))];
+  abrirModal(`<h2>${varios ? 'Adicionar vários' : novo ? 'Novo convidado' : esc(c.nome)}</h2>
+    <form>
+      ${varios ? '<div class="campo"><label for="cv-lista">Um nome por linha</label><textarea id="cv-lista" name="lista" rows="8" required placeholder="Tio João&#10;Tia Maria&#10;Primo Pedro"></textarea></div>'
+        : `<div class="campo"><label for="cv-nome">Nome (pessoa ou família)</label><input id="cv-nome" name="nome" required value="${esc(c.nome)}"></div>
+           <div class="campo"><label for="cv-q">Quantas pessoas</label><input id="cv-q" name="quantidade" type="number" min="1" max="20" value="${esc(c.quantidade)}"></div>`}
+      <div class="linha2">
+        <div class="campo"><label for="cv-lado">Lado</label><select id="cv-lado" name="lado">${[['otavio', 'Otávio'], ['luisa', 'Luísa'], ['ambos', 'Dos dois']].map(([v, t]) => `<option value="${v}" ${v === c.lado ? 'selected' : ''}>${t}</option>`).join('')}</select></div>
+        <div class="campo"><label for="cv-grupo">Grupo</label><input id="cv-grupo" name="grupo" list="grupos-conv" value="${esc(c.grupo || '')}" placeholder="Família, Amigos…"><datalist id="grupos-conv">${['Família', 'Amigos', 'Igreja', 'Trabalho', ...grupos].filter((v, i, a) => a.indexOf(v) === i).map((g) => `<option value="${esc(g)}">`).join('')}</datalist></div>
+      </div>
+      <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit" value="salvar">Salvar</button></div>
+      ${novo || varios ? '' : '<div class="acoes"><button class="botao perigo" type="submit" value="apagar" formnovalidate>Tirar da lista</button></div>'}
+    </form>`, async (f, botao) => {
+    if (botao === 'apagar') {
+      await api.apagar('convidados', c.id);
+      st.dados.convidados = st.dados.convidados.filter((x) => x.id !== c.id);
+      return;
+    }
+    const comum = { lado: f.lado.value, grupo: f.grupo.value.trim() || null };
+    if (varios) {
+      const nomes = f.lista.value.split('\n').map((x) => x.trim()).filter(Boolean).slice(0, 200);
+      for (const nome of nomes) {
+        const n = await api.inserir('convidados', { nome, quantidade: 1, confirmado: 'pendente', convite_enviado: false, ...comum });
+        st.dados.convidados = [...st.dados.convidados, n];
+      }
+      aviso(`${nomes.length} adicionados ✅`);
+    } else {
+      const campos = { nome: f.nome.value.trim(), quantidade: Math.max(1, Number(f.quantidade.value || 1)), ...comum };
+      if (novo) { const n = await api.inserir('convidados', { ...campos, confirmado: 'pendente', convite_enviado: false }); st.dados.convidados = [...st.dados.convidados, n]; }
+      else { await api.atualizar('convidados', c.id, campos); st.dados.convidados = st.dados.convidados.map((x) => (x.id === c.id ? { ...x, ...campos } : x)); }
+    }
+    st.dados.convidados = [...st.dados.convidados].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+  });
+}
+function formNumero(titulo, rotulo, chave, atual) {
+  abrirModal(`<h2>${titulo}</h2><form>
+    <div class="campo"><label for="fn-v">${rotulo}</label><input id="fn-v" name="v" type="number" min="0" step="1" inputmode="numeric" value="${esc(atual || '')}" required></div>
+    <div class="acoes"><button type="button" class="botao sec" data-acao="fechar">Cancelar</button><button class="botao" type="submit">Salvar</button></div></form>`,
+  async (f) => { await salvarAjuste(chave, String(Number(f.v.value))); });
 }
 
 // ---------- PRÊMIOS ----------
@@ -589,6 +808,30 @@ const acoes = {
   dia: ({ n }) => { st.dia = P.addDias(st.dia, Number(n)); desenhar(); },
   per: ({ id }) => { st.per = id; desenhar(); },
   conq: ({ p }) => { st.conq = p; desenhar(); },
+  casa: ({ id }) => { st.casa = id; desenhar(); },
+  orcamento: () => formNumero('Orçamento do casamento', 'Valor total (R$)', 'orcamento', ajuste('orcamento')?.valor),
+  'meta-convidados': () => formNumero('Meta de convidados', 'Quantas pessoas no máximo', 'convidados_meta', ajuste('convidados_meta')?.valor),
+  fornecedor: ({ id }) => formFornecedor(id ? st.dados.fornecedores.find((f) => f.id === id) : null),
+  async pagar({ id }) {
+    const c = { pago: true, pago_em: hoje() };
+    await api.atualizar('pagamentos', id, c);
+    st.dados.pagamentos = st.dados.pagamentos.map((x) => (x.id === id ? { ...x, ...c } : x));
+    aviso('Pagamento registrado ✅'); desenhar();
+  },
+  'filtro-conv': ({ id }) => { st.filtroConv = id; desenhar(); },
+  convidado: ({ id }) => formConvidado(id ? st.dados.convidados.find((c) => c.id === id) : null),
+  'varios-convidados': () => formConvidado(null, true),
+  async 'status-conv'({ id }) {
+    const c = st.dados.convidados.find((x) => x.id === id);
+    const prox = { pendente: 'sim', sim: 'nao', nao: 'pendente' }[c.confirmado];
+    await api.atualizar('convidados', id, { confirmado: prox });
+    st.dados.convidados = st.dados.convidados.map((x) => (x.id === id ? { ...x, confirmado: prox } : x)); desenhar();
+  },
+  async 'convite-conv'({ id }) {
+    const c = st.dados.convidados.find((x) => x.id === id);
+    await api.atualizar('convidados', id, { convite_enviado: !c.convite_enviado });
+    st.dados.convidados = st.dados.convidados.map((x) => (x.id === id ? { ...x, convite_enviado: !c.convite_enviado } : x)); desenhar();
+  },
   ref: ({ n }) => { moverRef(Number(n)); desenhar(); },
   async alternar({ meta: id }) {
     const m = meta(id);
@@ -633,6 +876,14 @@ document.addEventListener('click', async (e) => {
   if (!fn) return;
   st.ocupado = true;
   try { await fn(el.dataset, el); } catch (er) { falhou(er); } finally { st.ocupado = false; }
+});
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'busca-conv') return;
+  st.buscaConv = e.target.value;
+  const pos = e.target.selectionStart;
+  desenhar();
+  const el = document.getElementById('busca-conv');
+  if (el) { el.focus(); el.setSelectionRange(pos, pos); }
 });
 document.addEventListener('submit', async (e) => {
   const f = e.target.closest('[data-form="medida"]');

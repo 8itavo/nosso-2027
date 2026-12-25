@@ -1,7 +1,7 @@
 // Camada de dados: Supabase de verdade, ou modo demonstração (localStorage).
-import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=6';
-import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=6';
-import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=6';
+import { SUPABASE_URL, SUPABASE_KEY } from './config.js?v=7';
+import { PESSOAS_SEED, METAS_SEED, PREMIOS_SEED } from './seed.js?v=7';
+import { hojeISO, addDias, diaSemana } from './pontuacao.js?v=7';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_KEY;
 
@@ -70,13 +70,14 @@ function gerarDemo() {
   return {
     pessoas: PESSOAS_SEED.map((p) => ({ ...p, whatsapp_ids: [] })),
     metas, registros, bonus: [],
+    fornecedores: [], pagamentos: [], convidados: [], ajustes: [],
     premios: PREMIOS_SEED.map((p) => ({ id: uid(), secreto: false, ...p })),
   };
 }
 function lerDemo() {
   try {
     const j = localStorage.getItem(CHAVE_DEMO);
-    if (j) return JSON.parse(j);
+    if (j) { const d = JSON.parse(j); for (const k of ['fornecedores', 'pagamentos', 'convidados', 'ajustes']) d[k] ||= []; return d; }
   } catch { /* sem armazenamento */ }
   const d = gerarDemo(); salvarDemo(d); return d;
 }
@@ -104,7 +105,8 @@ export const api = {
     if (DEMO) { const d = demo(); return { ...d, registros: [...d.registros], metas: [...d.metas] }; }
     const j = await chamar('carregar');
     euCache = j.eu;
-    return { pessoas: j.pessoas, metas: j.metas, registros: j.registros, bonus: j.bonus, premios: j.premios };
+    return { pessoas: j.pessoas, metas: j.metas, registros: j.registros, bonus: j.bonus, premios: j.premios,
+      fornecedores: j.fornecedores || [], pagamentos: j.pagamentos || [], convidados: j.convidados || [], ajustes: j.ajustes || [] };
   },
   async quemSou() { return DEMO ? null : euCache; },
   async vincular(id) { await chamar('vincular', { id }); },
