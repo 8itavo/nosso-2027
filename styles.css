@@ -199,3 +199,13 @@ input, select, textarea { font: inherit; color: var(--texto); }
   .grade { grid-template-columns: repeat(3, 1fr); }
   .lado-placar .pct { font-size: 32px; }
 }
+
+/* conquistas */
+.conquistas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 10px; }
+.conquista { background: var(--cartao); border-radius: 14px; padding: 12px; box-shadow: var(--sombra); opacity: .75; }
+.conquista.ganha { opacity: 1; background: linear-gradient(160deg, var(--ouro-claro), var(--cartao)); }
+.conquista .emoji { font-size: 26px; line-height: 1; }
+.conquista .nome { font-weight: 700; font-size: 14px; margin-top: 6px; }
+.conquista .medalhas { font-size: 17px; margin-top: 4px; letter-spacing: 2px; }
+.conquista .medalhas .apagada { filter: grayscale(1); opacity: .25; }
+.conquista .info { font-size: 12px; color: var(--suave); margin-top: 2px; }

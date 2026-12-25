@@ -1,12 +1,12 @@
-import * as P from './pontuacao.js?v=5';
-import { api, DEMO } from './dados.js?v=5';
-import { AREAS } from './seed.js?v=5';
+import * as P from './pontuacao.js?v=6';
+import { api, DEMO } from './dados.js?v=6';
+import { AREAS } from './seed.js?v=6';
 
 const $app = document.getElementById('app');
 const $modal = document.getElementById('modal');
 const $aviso = document.getElementById('aviso');
 
-const st = { dados: null, eu: null, ver: 'otavio', aba: 'hoje', dia: null, per: 'semana', ref: null, filtro: 'otavio', ocupado: false };
+const st = { conq: null, dados: null, eu: null, ver: 'otavio', aba: 'hoje', dia: null, per: 'semana', ref: null, filtro: 'otavio', ocupado: false };
 const NOME = { otavio: 'Otávio', luisa: 'Luísa', casal: 'Casal' };
 const EMO = { otavio: '👤', luisa: '👩', casal: '💑' };
 const COR = { otavio: 'var(--otavio)', luisa: 'var(--luisa)', casal: 'var(--casal)' };
@@ -300,14 +300,16 @@ function vPlacar() {
   const areas = Object.keys(AREAS).filter((k) => P.PESSOAS.some((p) => r[p].porArea[k]?.possiveis > 0));
   const temDados = r.otavio.possiveis > 0 || r.luisa.possiveis > 0;
 
-  let hist = '';
+  let hist = '', evolucao = '';
   if (st.per !== 'semana') {
-    const linhas = [];
+    const linhas = [], semanas = [];
     for (let s = P.inicioSemana(a) < a ? P.addDias(P.inicioSemana(a), 7) : a; s <= b && s <= h; s = P.addDias(s, 7)) {
       const e = P.addDias(s, 6), w = P.calcular(d, s, e, h);
+      semanas.push({ s, w });
       linhas.push(`<div class="hist"><span>${P.formatarData(s)}–${P.formatarData(e)}${e >= h ? ' <small>(em andamento)</small>' : ''}</span>
         <span>${pctTxt(w.otavio.pct)} × ${pctTxt(w.luisa.pct)} ${w.lider ? (e < h ? '👑 ' : '→ ') + NOME[w.lider] : ''}</span></div>`);
     }
+    if (semanas.length >= 2) evolucao = `<div class="secao"><h2>📈 Evolução</h2><span class="sub">% de cada semana</span></div><div class="cartao">${graficoEvolucao(semanas)}</div>`;
     if (linhas.length) hist = `<div class="secao"><h2>Semana a semana</h2><span class="sub">Otávio × Luísa</span></div><div class="cartao historico">${linhas.reverse().join('')}</div>`;
   }
 
@@ -336,7 +338,126 @@ function vPlacar() {
     <div class="cartao">${P.PESSOAS.flatMap((p) => r[p].bonusLista.map((x) => `<div class="premio"><span>${EMO[p]} ${esc(x.motivo)} <small style="color:var(--suave)">${P.formatarData(x.data)}</small></span>
       <span style="display:flex;gap:8px;align-items:center"><span class="pontos">+${num(x.pontos)}</span>${x.auto ? '' : `<button class="x" data-acao="apagar-bonus" data-id="${x.id}" aria-label="Apagar">×</button>`}</span></div>`)).join('')
       || '<div class="vazio" style="padding:8px">Semana perfeita vale +5 automático. Meta do ano cumprida, por exemplo, merece +50.</div>'}</div>
-    ${hist}`;
+    ${evolucao}
+    ${hist}
+    ${secaoConquistas()}`;
+}
+
+// ---------- EVOLUÇÃO DO PLACAR ----------
+function graficoEvolucao(semanas) {
+  const W = 320, H = 150, E = 30, D = 10, T = 10, B = 22;
+  const n = semanas.length;
+  const x = (i) => E + ((W - E - D) * i) / Math.max(1, n - 1);
+  const y = (v) => T + ((H - T - B) * (100 - Math.min(100, Math.max(0, v)))) / 100;
+  const linha = (p) => semanas.map((k, i) => (k.w[p].pct == null ? null : `${x(i).toFixed(1)},${y(k.w[p].pct).toFixed(1)}`)).filter(Boolean).join(' ');
+  const passo = Math.max(1, Math.ceil(n / 6));
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Evolução semanal do placar" style="width:100%;height:auto;display:block">
+    ${[0, 50, 100].map((v) => `<line x1="${E}" x2="${W - D}" y1="${y(v)}" y2="${y(v)}" stroke="var(--linha)"/><text x="${E - 5}" y="${y(v) + 4}" font-size="10" text-anchor="end" fill="var(--suave)">${v}%</text>`).join('')}
+    ${semanas.map((k, i) => (i % passo === 0 ? `<text x="${x(i)}" y="${H - 6}" font-size="10" text-anchor="middle" fill="var(--suave)">${P.formatarData(k.s)}</text>` : '')).join('')}
+    ${P.PESSOAS.map((p) => `<polyline fill="none" stroke="${COR[p]}" stroke-width="2.5" stroke-linejoin="round" points="${linha(p)}"/>
+      ${semanas.map((k, i) => (k.w[p].pct == null ? '' : `<circle cx="${x(i).toFixed(1)}" cy="${y(k.w[p].pct).toFixed(1)}" r="3" fill="${COR[p]}"><title>${NOME[p]} ${P.formatarData(k.s)}: ${pctTxt(k.w[p].pct)}</title></circle>`)).join('')}`).join('')}
+  </svg>
+  <div style="display:flex;gap:16px;justify-content:center;font-size:13px;margin-top:6px">${P.PESSOAS.map((p) => `<span><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${COR[p]};margin-right:5px"></span>${NOME[p]}</span>`).join('')}</div>`;
+}
+
+// ---------- CONQUISTAS (medalhas) ----------
+const NIVEIS = ['🥉', '🥈', '🥇'];
+function maiorSequencia(m, p) {
+  const dias = [...new Set(regsDe(m, p).map((r) => r.data))].sort();
+  let melhor = 0, atual = 0, ant = null;
+  for (const d of dias) {
+    let seguido = false;
+    if (ant) { // pula dias que não eram agendados
+      let x = P.addDias(ant, 1);
+      while (x < d && m.dias_semana?.length && !m.dias_semana.includes(P.diaSemana(x))) x = P.addDias(x, 1);
+      seguido = x === d;
+    }
+    atual = seguido ? atual + 1 : 1;
+    melhor = Math.max(melhor, atual); ant = d;
+  }
+  return melhor;
+}
+function conquistas(p) {
+  const d = st.dados, h = hoje();
+  const minhas = d.metas.filter((m) => m.ativa !== false && (m.dono === p || m.dono === 'casal'));
+  const contar = (filtro) => minhas.filter(filtro).reduce((t, m) => t + regsDe(m, p).filter((r) => r.data >= '2027-01-01').reduce((u, r) => u + Number(r.quantidade || 1), 0), 0);
+  const tem = (filtro) => minhas.some(filtro);
+  const lista = [];
+  const add = (emoji, nome, valor, niveis, unidade) => lista.push({ emoji, nome, valor, niveis, unidade });
+  const diarias = minhas.filter((m) => m.frequencia === 'diaria' && m.dono === p);
+  if (diarias.length) add('🔥', 'Maior sequência', Math.max(0, ...diarias.map((m) => maiorSequencia(m, p))), [7, 30, 100], 'dias seguidos');
+  const t = (k) => (m) => m.titulo.toLowerCase().includes(k);
+  if (tem(t('leitura bíblica'))) add('📖', 'Leitura bíblica', contar(t('leitura bíblica')), [30, 100, 365], 'dias');
+  if (tem(t('orar'))) add('🙏', 'Oração', contar(t('orar')), [30, 100, 365], 'dias');
+  if (tem((m) => m.area === 'fisico')) add('💪', 'Treinos', contar((m) => m.area === 'fisico' && m.dono === p), [10, 50, 150], 'treinos');
+  if (tem(t('sem doce'))) add('🍫', 'Sem doce', contar(t('sem doce')), [30, 100, 285], 'dias');
+  if (tem(t('dieta'))) add('🥗', 'Na dieta', contar(t('dieta')), [30, 100, 300], 'dias');
+  if (tem(t('livro'))) add('📚', 'Livros', contar(t('livro')), [1, 6, 12], 'livros');
+  if (tem(t('curso'))) add('🎓', 'Cursos', contar(t('curso')), [1, 6, 12], 'certificados');
+  if (tem(t('cliente novo'))) add('🤝', 'Clientes novos', contar(t('cliente novo')), [1, 12, 24], 'clientes');
+  if (tem(t('prospecção'))) add('🚪', 'Prospecções', contar(t('prospecção')), [4, 24, 48], 'visitas');
+  if (tem(t('carta'))) add('✉️', 'Cartas', contar((m) => t('carta')(m) && m.dono === p), [4, 26, 52], 'cartas');
+  // semanas vencidas e perfeitas (semanas já encerradas de 2027)
+  let vencidas = 0, perfeitas = 0;
+  for (let s = '2027-01-04'; P.addDias(s, 6) < h; s = P.addDias(s, 7)) {
+    const w = P.calcular(d, s, P.addDias(s, 6), h);
+    if (w.lider === p) vencidas++;
+    if (w[p].bonusLista.some((x) => x.auto && x.motivo.startsWith('Semana perfeita'))) perfeitas++;
+  }
+  add('👑', 'Semanas vencidas', vencidas, [1, 10, 26], 'semanas');
+  add('⭐', 'Semanas perfeitas', perfeitas, [1, 4, 12], 'semanas');
+  const check = d.metas.filter((m) => m.ativa !== false && m.frequencia === 'unica' && m.area === 'casamento');
+  if (check.length) {
+    const feitos = check.filter(feitoAlgumaVez).length;
+    add('💍', 'Checklist do casamento', Math.round((100 * feitos) / check.length), [25, 50, 100], '% pronto');
+  }
+  return lista;
+}
+function secaoConquistas() {
+  const p = st.conq || st.eu || 'otavio';
+  const lista = conquistas(p);
+  const ganhas = lista.reduce((t, c) => t + c.niveis.filter((n) => c.valor >= n).length, 0);
+  return `<div class="secao"><h2>🏅 Conquistas</h2><span class="sub">${ganhas} medalhas</span></div>
+    ${chipsPessoa(p, 'conq')}
+    <div class="conquistas">${lista.map((c) => {
+      const nivel = c.niveis.filter((n) => c.valor >= n).length;
+      const prox = c.niveis[nivel];
+      return `<div class="conquista ${nivel ? 'ganha' : ''}">
+        <div class="emoji">${c.emoji}</div>
+        <div class="nome">${esc(c.nome)}</div>
+        <div class="medalhas">${NIVEIS.map((x, i) => `<span class="${i < nivel ? '' : 'apagada'}">${x}</span>`).join('')}</div>
+        <div class="info">${num(c.valor)} ${esc(c.unidade)}${prox ? ` · próxima: ${prox}` : ' · completo!'}</div>
+        ${prox ? `<div class="barra" style="height:5px;margin-top:6px"><i style="width:${larg(c.valor, prox)}%"></i></div>` : ''}
+      </div>`;
+    }).join('')}</div>`;
+}
+
+// ---------- CALENDÁRIO DE HÁBITO ----------
+function calendarioHabito(m, p) {
+  const h = hoje();
+  const fim = h < m.inicio ? P.addDias(m.inicio, 7 * 18 - 1) : (h > m.fim ? m.fim : h);
+  const fimSem = P.fimSemana(fim);
+  const iniMeta = P.inicioSemana(m.inicio);
+  let ini = P.addDias(P.inicioSemana(fimSem), -7 * 17); // 18 semanas
+  if (ini < iniMeta) ini = iniMeta; // no começo do ano, mostra a partir de janeiro
+  const feitos = new Set(regsDe(m, p).map((r) => r.data));
+  const Q = 13, G = 3, E = 18;
+  let cel = '', total = 0, ok = 0;
+  for (let i = 0; i < 18; i++) {
+    for (let j = 0; j < 7; j++) {
+      const dia = P.addDias(ini, i * 7 + j);
+      const agendado = !m.dias_semana?.length || m.dias_semana.includes(P.diaSemana(dia));
+      let cor = 'var(--cartao-2)', op = 1;
+      if (dia < m.inicio || dia > m.fim || dia > h || !agendado) op = 0.35;
+      else if (feitos.has(dia)) { cor = 'var(--ok)'; ok++; total++; }
+      else { cor = 'var(--alerta-claro)'; total++; }
+      cel += `<rect x="${E + i * (Q + G)}" y="${j * (Q + G)}" width="${Q}" height="${Q}" rx="3" fill="${cor}" opacity="${op}"><title>${P.formatarData(dia)}${feitos.has(dia) ? ' ✓' : ''}</title></rect>`;
+    }
+  }
+  const W = E + 18 * (Q + G), H = 7 * (Q + G);
+  const rot = ['S', '', 'Q', '', 'S', '', 'D'].map((t, j) => (t ? `<text x="0" y="${j * (Q + G) + 10}" font-size="9" fill="var(--suave)">${t}</text>` : '')).join('');
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Calendário de ${esc(m.titulo)}" style="width:100%;height:auto;display:block;margin-top:10px">${rot}${cel}</svg>
+    <div class="desc" style="display:flex;justify-content:space-between"><span>${P.formatarData(ini)} a ${P.formatarData(P.addDias(ini, 18 * 7 - 1))}</span><span>${total ? `${Math.round((100 * ok) / total)}% dos dias` : 'começa em 01/01'}</span></div>`;
 }
 
 // ---------- METAS ----------
@@ -367,6 +488,8 @@ function cartaoMeta(m, ref) {
     const ult = regs[regs.length - 1];
     extra = `<div class="desc">Alvo de hoje: <b>${num(P.alvoMedida(m, ref))} ${esc(m.unidade || '')}</b>${ult ? ` · última medição: <b>${num(ult.valor)}</b> em ${P.formatarData(ult.data)}` : ''}</div>`
       + graficoMedida(m, regs, COR[m.dono] || 'var(--ouro)');
+  } else if (m.frequencia === 'diaria') {
+    extra = calendarioHabito(m, p);
   }
   return `<div class="cartao meta-cartao">
     <div class="cab"><div><h3>${esc(m.titulo)}</h3><div class="freq">${esc(P.descreverFrequencia(m))}${m.meta_ano ? ` · 🎯 ${esc(m.meta_ano)}` : ''}</div></div>
@@ -465,6 +588,7 @@ const acoes = {
   filtro: ({ p }) => { st.filtro = p; desenhar(); },
   dia: ({ n }) => { st.dia = P.addDias(st.dia, Number(n)); desenhar(); },
   per: ({ id }) => { st.per = id; desenhar(); },
+  conq: ({ p }) => { st.conq = p; desenhar(); },
   ref: ({ n }) => { moverRef(Number(n)); desenhar(); },
   async alternar({ meta: id }) {
     const m = meta(id);
